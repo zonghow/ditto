@@ -198,10 +198,12 @@ test('excluded domain blacklist filters cookies, storage, and subdomains locally
   assert.deepEqual(scopedExcluded.origins, []);
   assert.deepEqual(executedTabs, []);
 
-  // Verify extension manifest and popup UI do not emphasize intrusive "全量同步" / "主动同步" copy
+  // Verify extension manifest and popup UI have no manual sync button and no intrusive "全量同步" / "主动同步" copy
   const popupHtml = readFileSync(new URL('../extension/popup.html', import.meta.url), 'utf8');
   const popupJs = readFileSync(new URL('../extension/popup.js', import.meta.url), 'utf8');
   const manifestRaw = readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8');
+  assert.equal(popupHtml.includes('id="sync"'), false);
+  assert.equal(popupHtml.includes('刷新登录态'), false);
   for (const content of [popupHtml, popupJs, manifestRaw]) {
     assert.equal(content.includes('全量同步'), false);
     assert.equal(content.includes('主动同步'), false);

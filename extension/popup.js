@@ -48,23 +48,16 @@ function showStatus(status = saved.autoSyncStatus) {
   if (!settings && !status?.paired) {
     pill.textContent = '未配对';
     pill.dataset.state = 'idle';
-  } else if (status?.uploading) {
-    pill.textContent = '更新中';
-    pill.dataset.state = 'uploading';
   } else {
     pill.textContent = labels[status?.connection] || '连接中';
     pill.dataset.state = status?.connection === 'online' ? 'online' : 'idle';
   }
 
-  const meta = $('last-sync-meta');
-  if (!meta) return;
-  if (status?.error) {
-    meta.textContent = status.error;
-  } else if (status?.lastUpload?.at) {
-    const time = new Date(status.lastUpload.at).toLocaleTimeString();
-    meta.textContent = `会话已就绪 · 最近更新 ${time}`;
-  } else {
-    meta.textContent = settings ? '会话保持连接中' : '连接后保持会话就绪';
+  const errBox = $('sync-error');
+  if (errBox) {
+    const hasErr = Boolean(settings && status?.error);
+    errBox.hidden = !hasErr;
+    errBox.textContent = hasErr ? status.error : '';
   }
 }
 
@@ -126,16 +119,6 @@ $('excluded-domains')?.addEventListener('keydown', event => {
     event.preventDefault();
     saveExcluded().catch(err => result(err.message || '保存失败'));
   }
-});
-$('sync').addEventListener('click', async () => {
-  try {
-    if (!settings) throw new Error('请先连接服务地址');
-    $('sync').disabled = true;
-    const response = await chrome.runtime.sendMessage({ type: 'sync-now' });
-    if (!response?.ok) throw new Error(response?.error || '刷新未完成');
-    result('已刷新登录态');
-  } catch (error) { result(error.message || '刷新失败'); }
-  finally { $('sync').disabled = false; }
 });
 $('viewer').addEventListener('click', async () => {
   if (!settings?.endpoint) { result('请先填写服务地址'); return; }

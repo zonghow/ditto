@@ -40,10 +40,6 @@ try {
   await popup.locator('#save-pairing').click();
   await popup.locator('#paired').filter({ hasText: '已配对' }).waitFor();
   stage = 'connect';
-  // Leave automatic sync off. Enabling it against the live browser would upload
-  // an empty snapshot for every origin that browser is currently visiting.
-  await popup.locator('#sync').click();
-  await popup.locator('#result').filter({ hasText: '远端还没有访问需要同步的网站' }).waitFor({ timeout: 5000 }).catch(() => {});
   const connected = await popup.evaluate(async () => {
     const response = await chrome.runtime.sendMessage({ type: 'sync-status' });
     return response?.status?.paired === true;

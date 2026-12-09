@@ -212,7 +212,12 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
 chrome.tabs?.onRemoved?.addListener(tabId => { newTabIds.delete(tabId); });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ['settings', 'origins', 'excludedDomains'].some(name => name in changes)) reload();
+  if (area !== 'local') return;
+  if (['settings', 'origins', 'excludedDomains'].some(name => name in changes)) {
+    reload().then(() => {
+      if ('excludedDomains' in changes && engine.enabled) engine.fullSync();
+    });
+  }
 });
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return false;

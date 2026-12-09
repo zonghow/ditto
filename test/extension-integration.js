@@ -48,8 +48,10 @@ try {
   const target = await source.newPage();
   await target.goto(`${base}/demo.html`);
   await target.getByRole('button', { name: '创建本地演示登录态' }).click();
+  await source.addCookies([{ url: 'https://offline-agent.test', name: 'offline_cookie', value: 'synthetic-offline-only' }]);
   const popup = await source.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  assert.equal(await popup.locator('#sync').count(), 0, 'Manual sync button should be removed');
   await popup.locator('#pairing').fill(base);
   await popup.locator('#save-pairing').click();
   await popup.locator('#paired').filter({ hasText: '已配对' }).waitFor();
@@ -58,35 +60,29 @@ try {
   assert.equal(await popup.evaluate(() => chrome.permissions.contains({ origins: ['https://*/*', 'http://*/*'] })), true);
   stage = 'automatic-connect';
   await popup.locator('#automatic-status').filter({ hasText: '已连接' }).waitFor();
-  // Full-profile Cookie sync captures all valid profile cookies so agents keep working offline.
-  await source.addCookies([{ url: 'https://offline-agent.test', name: 'offline_cookie', value: 'synthetic-offline-only' }]);
-  await popup.locator('#sync').click();
-  await popup.locator('#result').filter({ hasText: '已刷新登录态' }).waitFor();
+  // Silent background sync automatically captures all valid profile cookies on connect without any manual button.
+  await eventually(async () => (await browser.context.cookies('https://offline-agent.test')).some(c => c.name === 'offline_cookie'));
   const pending = sync.summary().applied;
   assert.equal(sync.pending, null);
   assert.equal(pending.mode, 'full');
-  assert.ok(pending.cookieCount >= 2, `Expected full sync to include both demo and offline cookies, got ${pending.cookieCount}`);
-  assert.equal((await browser.context.cookies('https://offline-agent.test')).some(c => c.name === 'offline_cookie'), true);
-  // Configure collapsible Excluded Sites blacklist and verify blacklisted domains & subdomains never sync.
-  await popup.locator('#exclude-section summary').click();
-  await popup.locator('#excluded-domains').fill('*.blocked-bank.test\nalipay.test');
-  await popup.locator('#save-excluded').click();
-  await popup.locator('#result').filter({ hasText: '已保存 2 个排除域名' }).waitFor();
-  assert.equal(await popup.locator('#exclude-count').textContent(), '2');
+  assert.ok(pending.cookieCount >= 2, `Expected silent background sync to include both demo and offline cookies, got ${pending.cookieCount}`);
+  // Configure collapsible Excluded Sites blacklist and verify blacklisted domains & subdomains never sync while allowed ones sync silently.
   await source.addCookies([
     { url: 'https://login.blocked-bank.test', name: 'bank_secret', value: 'never-sync' },
     { url: 'https://alipay.test', name: 'ali_secret', value: 'never-sync' },
     { url: 'https://allowed-work.test', name: 'work_ok', value: 'sync-me' },
   ]);
-  // Reopen the popup and repeat without a separate checkbox or permissions.request.
+  await popup.locator('#exclude-section summary').click();
+  await popup.locator('#excluded-domains').fill('*.blocked-bank.test\nalipay.test');
+  await popup.locator('#save-excluded').click();
+  await popup.locator('#result').filter({ hasText: '已保存 2 个排除域名' }).waitFor();
+  assert.equal(await popup.locator('#exclude-count').textContent(), '2');
+  await eventually(async () => (await browser.context.cookies('https://allowed-work.test')).some(c => c.name === 'work_ok'));
   await popup.reload();
   await popup.locator('#paired').filter({ hasText: '已配对' }).waitFor();
   assert.equal(await popup.locator('#exclude-count').textContent(), '2');
-  await popup.locator('#sync').click();
-  await popup.locator('#result').filter({ hasText: '已刷新登录态' }).waitFor();
   const repeated = sync.summary().applied;
   assert.notEqual(repeated.id, pending.id);
-  assert.equal((await browser.context.cookies('https://allowed-work.test')).some(c => c.name === 'work_ok'), true);
   assert.equal((await browser.context.cookies('https://login.blocked-bank.test')).length, 0);
   assert.equal((await browser.context.cookies('https://alipay.test')).length, 0);
   const remotePage = await browser.context.newPage();
