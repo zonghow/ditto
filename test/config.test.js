@@ -137,11 +137,20 @@ test('config.json and env configure screencastQuality, screencastRetina, and dev
     screencastQuality: 'high',
     screencastRetina: true,
     deviceScaleFactor: 1,
+    chromiumPath: '/opt/custom-chromium',
   }));
-  const cfg = configuration({ dataDir });
-  assert.equal(cfg.screencastQuality, 'high');
-  assert.equal(cfg.screencastRetina, true);
-  assert.equal(cfg.deviceScaleFactor, 1);
+  const prevChromium = process.env.DITTO_CHROMIUM_PATH;
+  delete process.env.DITTO_CHROMIUM_PATH;
+  try {
+    const cfg = configuration({ dataDir });
+    assert.equal(cfg.screencastQuality, 'high');
+    assert.equal(cfg.screencastRetina, true);
+    assert.equal(cfg.deviceScaleFactor, 1);
+    assert.equal(cfg.chromiumPath, '/opt/custom-chromium');
+  } finally {
+    if (prevChromium === undefined) delete process.env.DITTO_CHROMIUM_PATH;
+    else process.env.DITTO_CHROMIUM_PATH = prevChromium;
+  }
 
   await writeFile(path.join(dataDir, 'config.json'), JSON.stringify({ screencastQuality: 'ultra' }));
   assert.throws(() => configuration({ dataDir }), /screencastQuality/);

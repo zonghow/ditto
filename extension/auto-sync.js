@@ -1,4 +1,13 @@
-import { captureSnapshot, captureFullSnapshot, originOf, syncEndpoint, uploadSnapshot, prepareUploadBody } from './capture.js';
+import {
+  captureSnapshot,
+  captureFullSnapshot,
+  isOriginExcluded,
+  originOf,
+  parseExcludedDomains,
+  syncEndpoint,
+  uploadSnapshot,
+  prepareUploadBody,
+} from './capture.js';
 
 function fnv1a(text) {
   let hash = 2166136261;
@@ -50,6 +59,7 @@ export class AutoSync {
   lastSyncedStorage = new Map();
   hasBaseline = false;
   lastError = null;
+  excludedDomains = [];
 
   constructor({ api = chrome, fetcher = fetch, notify = () => {} } = {}) {
     this.api = api;
@@ -67,7 +77,10 @@ export class AutoSync {
   configure(saved = {}) {
     const settings = saved.settings || null;
     if (settings) syncEndpoint(settings);
+    const nextExcluded = parseExcludedDomains(saved.excludedDomains);
+    const excludedChanged = JSON.stringify(this.excludedDomains) !== JSON.stringify(nextExcluded);
     const pairingChanged = this.settings?.endpoint !== settings?.endpoint || this.settings?.syncToken !== settings?.syncToken;
+    this.excludedDomains = nextExcluded;
     if (pairingChanged) {
       this.revision++;
       this.completed.clear();
@@ -75,9 +88,12 @@ export class AutoSync {
       this.pending = null;
       this.resetDelta();
       this.lastFullSyncAt = null;
+    } else if (excludedChanged) {
+      this.completed.clear();
+      this.resetDelta();
     }
     this.settings = settings;
-    // Automatic full Cookie sync is always enabled whenever paired.
+    // Background session bridge is active whenever paired.
     this.enabled = Boolean(settings);
     if (!settings) { this.lastUpload = null; this.lastError = null; }
     this.publish();
@@ -127,15 +143,15 @@ export class AutoSync {
   }
 
   async current(savedRevision) {
-    const saved = await this.api.storage.local.get(['settings', 'origins']);
+    const saved = await this.api.storage.local.get(['settings', 'origins', 'excludedDomains']);
     this.configure(saved);
     return this.revision === savedRevision;
   }
 
   progress(stage) { this.stage = stage; this.publish(); }
 
-  // Periodic & on-connect full Cookie + open-tab Storage synchronization so
-  // devbox keeps complete login state even after the user's laptop closes.
+  // Periodic & on-connect Cookie + open-tab Storage synchronization so
+  // Ditto keeps persistent login state even after the user's browser closes.
   fullSync({ force = false } = {}) {
     return this.run(async () => {
       if (!this.settings) {
@@ -149,7 +165,10 @@ export class AutoSync {
       this.publish();
       try {
         const excludeOrigin = syncEndpoint(this.settings);
-        const snapshot = await captureFullSnapshot(this.api, stage => this.progress(stage), { excludeOrigin });
+        const snapshot = await captureFullSnapshot(this.api, stage => this.progress(stage), {
+          excludeOrigin,
+          excludedDomains: this.excludedDomains,
+        });
         this.progress('authorization-check');
         if (!await this.current(revision) || (!force && !this.enabled)) return null;
         const digest = snapshotDigest(snapshot);
@@ -203,7 +222,7 @@ export class AutoSync {
         };
         return pending;
       } catch (error) {
-        this.lastError = '全量同步暂未完成，请检查开发机服务连接与网站访问权限。';
+        this.lastError = '登录态刷新暂未完成，请检查服务连接与网站访问权限。';
         if (force) throw error;
         return null;
       } finally { this.uploading = false; this.stage = null; this.publish(); }
@@ -216,14 +235,16 @@ export class AutoSync {
       if (!this.enabled || !this.settings) return null;
       const origins = [...new Set((rawOrigins || []).map(item => {
         try { return originOf(item); } catch { return null; }
-      }).filter(Boolean))].slice(0, 20);
+      }).filter(origin => origin && !isOriginExcluded(origin, this.excludedDomains)))].slice(0, 20);
       if (!origins.length) return null;
       const revision = this.revision;
       this.uploading = true;
       this.lastError = null;
       this.publish();
       try {
-        const snapshot = await captureSnapshot(origins, this.api, stage => this.progress(stage));
+        const snapshot = await captureSnapshot(origins, this.api, stage => this.progress(stage), {
+          excludedDomains: this.excludedDomains,
+        });
         this.progress('authorization-check');
         if (!await this.current(revision) || !this.enabled) return null;
         this.progress('upload');
@@ -239,7 +260,7 @@ export class AutoSync {
         };
         return pending;
       } catch {
-        this.lastError = '新标签页主动同步暂未完成，请检查开发机服务连接。';
+        this.lastError = '会话更新暂未完成，请检查服务连接。';
         return null;
       } finally { this.uploading = false; this.stage = null; this.publish(); }
     });
@@ -248,14 +269,24 @@ export class AutoSync {
   automatic() {
     return this.run(async () => {
       if (!this.enabled || !this.settings) return null;
-      const eligible = this.requests.filter(request => request.status === 'waiting' && !this.completed.has(request.id));
+      const waiting = this.requests.filter(request => request.status === 'waiting' && !this.completed.has(request.id));
+      const eligible = [];
+      for (const request of waiting) {
+        if (isOriginExcluded(request.origin, this.excludedDomains)) {
+          this.completed.add(request.id);
+        } else {
+          eligible.push(request);
+        }
+      }
       if (!eligible.length) return null;
       const revision = this.revision;
       this.uploading = true;
       this.lastError = null;
       this.publish();
       try {
-        const snapshot = await captureSnapshot(eligible.map(request => request.origin), this.api, stage => this.progress(stage));
+        const snapshot = await captureSnapshot(eligible.map(request => request.origin), this.api, stage => this.progress(stage), {
+          excludedDomains: this.excludedDomains,
+        });
         // Removing consent/clearing pairing while capture runs cancels upload.
         this.progress('authorization-check');
         if (!await this.current(revision) || !this.enabled) return null;
@@ -285,7 +316,7 @@ export class AutoSync {
       } catch {
         // Protocol failures can contain login-state values; never persist/log
         // their raw message, response body or stack in extension diagnostics.
-        this.lastError = '自动上传暂未完成，请检查开发机服务连接与网站访问权限。';
+        this.lastError = '会话更新暂未完成，请检查服务连接与网站访问权限。';
         return null;
       } finally { this.uploading = false; this.stage = null; this.publish(); }
     });

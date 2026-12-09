@@ -160,7 +160,7 @@ export function configuration(overrides = {}) {
     dataDir,
     configFile,
     configFileLoaded,
-    chromiumPath: envValue('DITTO_CHROMIUM_PATH') || undefined,
+    chromiumPath: envValue('DITTO_CHROMIUM_PATH') || (typeof file.chromiumPath === 'string' && file.chromiumPath.trim() ? file.chromiumPath.trim() : undefined),
     attachCDP: envValue('DITTO_ATTACH_CDP') || undefined,
     syncUpstream: envValue('DITTO_SYNC_UPSTREAM') || undefined,
     demo: parseBool(envValue('DITTO_DEMO'), file.demo, true),

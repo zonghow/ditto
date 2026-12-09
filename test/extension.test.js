@@ -2,11 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  captureFullSnapshot,
   captureSnapshot,
   clearViewerSessionCookie,
   cookieMatches,
   installViewerSessionCookie,
+  isCookieExcluded,
+  isHostExcluded,
+  isOriginExcluded,
   parentOrigins,
+  parseExcludedDomains,
   parseOrigins,
   parsePairingInput,
   permissionPatterns,
@@ -144,4 +149,61 @@ test('extension pairing supports separate endpoint + token, verifies token, and 
     })),
     /Token 无效/,
   );
+});
+
+test('excluded domain blacklist filters cookies, storage, and subdomains locally while keeping UI copy understated', async () => {
+  const rules = parseExcludedDomains('*.Bank.com, .alipay.com\nhttps://pay.secret.test:8443/login\n# comment\nbank.com');
+  assert.deepEqual(rules, ['bank.com', 'alipay.com', 'pay.secret.test']);
+  assert.equal(isHostExcluded('bank.com', rules), true);
+  assert.equal(isHostExcluded('login.bank.com', rules), true);
+  assert.equal(isHostExcluded('mybank.com', rules), false);
+  assert.equal(isOriginExcluded('https://sub.alipay.com:8080', rules), true);
+  assert.equal(isOriginExcluded('https://alipay.com.evil.test', rules), false);
+  assert.equal(isCookieExcluded({ domain: '.bank.com' }, rules), true);
+  assert.equal(isCookieExcluded({ domain: '.cdn.test', partitionKey: { topLevelSite: 'https://login.bank.com' } }, rules), true);
+  assert.equal(isCookieExcluded({ domain: '.github.com' }, rules), false);
+
+  const executedTabs = [];
+  const api = {
+    cookies: {
+      getAllCookieStores: async () => [{ id: '0', tabIds: [1, 2] }],
+      getAll: async () => [
+        { domain: '.github.com', path: '/', name: 'gh_sess', value: 'ok', hostOnly: false, storeId: '0' },
+        { domain: '.bank.com', path: '/', name: 'bank_sid', value: 'secret', hostOnly: false, storeId: '0' },
+        { domain: 'login.alipay.com', path: '/', name: 'ali_sid', value: 'secret', hostOnly: true, storeId: '0' },
+      ],
+    },
+    tabs: {
+      query: async () => [
+        { id: 1, active: true, url: 'https://github.com/dashboard' },
+        { id: 2, active: false, url: 'https://login.bank.com/account' },
+      ],
+    },
+    scripting: {
+      executeScript: async ({ target }) => {
+        executedTabs.push(target.tabId);
+        return [{ result: { localStorage: [{ name: 'k', value: 'v' }], sessionStorage: [] } }];
+      },
+    },
+  };
+
+  const full = await captureFullSnapshot(api, () => {}, { excludedDomains: rules });
+  assert.deepEqual(full.cookies.map(c => c.name), ['gh_sess']);
+  assert.deepEqual(full.origins.map(o => o.origin), ['https://github.com']);
+  assert.deepEqual(executedTabs, [1]);
+
+  executedTabs.length = 0;
+  const scopedExcluded = await captureSnapshot(['https://login.bank.com'], api, () => {}, { excludedDomains: rules });
+  assert.deepEqual(scopedExcluded.cookies, []);
+  assert.deepEqual(scopedExcluded.origins, []);
+  assert.deepEqual(executedTabs, []);
+
+  // Verify extension manifest and popup UI do not emphasize intrusive "全量同步" / "主动同步" copy
+  const popupHtml = readFileSync(new URL('../extension/popup.html', import.meta.url), 'utf8');
+  const popupJs = readFileSync(new URL('../extension/popup.js', import.meta.url), 'utf8');
+  const manifestRaw = readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8');
+  for (const content of [popupHtml, popupJs, manifestRaw]) {
+    assert.equal(content.includes('全量同步'), false);
+    assert.equal(content.includes('主动同步'), false);
+  }
 });

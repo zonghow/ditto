@@ -1,5 +1,5 @@
 import { AutoSync } from './auto-sync.js';
-import { installViewerSessionCookie, originOf, syncEndpoint } from './capture.js';
+import { installViewerSessionCookie, isOriginExcluded, syncEndpoint } from './capture.js';
 
 // MV3 WebSocket heartbeat keeps the worker alive while Chrome is running.
 // Background sync combines:
@@ -32,6 +32,7 @@ function scheduleTabOriginSync(rawUrl, { force = false } = {}) {
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return;
   const origin = parsed.origin;
   if (endpoint && origin === endpoint && ['/', '/index.html'].includes(parsed.pathname)) return;
+  if (isOriginExcluded(origin, engine.excludedDomains)) return;
   const now = Date.now();
   if (!force && now - (recentTabSyncAt.get(origin) || 0) < TAB_SYNC_COOLDOWN_MS) return;
   pendingTabOrigins.add(origin);
@@ -78,6 +79,7 @@ async function searchLocalHistory(query, limit) {
     try { parsed = new URL(rawUrl); } catch { return; }
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return;
     if (endpoint && parsed.origin === endpoint) return;
+    if (isOriginExcluded(parsed.origin, engine.excludedDomains)) return;
     const url = parsed.href;
     const title = typeof rawTitle === 'string' ? rawTitle.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
     const prev = merged.get(url);
@@ -181,7 +183,7 @@ function connect() {
 
 function reload() {
   const operation = loading.then(async () => {
-    const saved = await chrome.storage.local.get(['settings', 'origins']);
+    const saved = await chrome.storage.local.get(['settings', 'origins', 'excludedDomains']);
     try {
       engine.configure(saved);
       connect();
@@ -210,13 +212,13 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
 chrome.tabs?.onRemoved?.addListener(tabId => { newTabIds.delete(tabId); });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ['settings', 'origins'].some(name => name in changes)) reload();
+  if (area === 'local' && ['settings', 'origins', 'excludedDomains'].some(name => name in changes)) reload();
 });
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (message?.type === 'sync-now') {
     reload().then(() => engine.manual()).then(pending => reply({ ok: true, pending }),
-      () => reply({ ok: false, error: '同步未完成，请检查开发机服务连接后重试。' }));
+      () => reply({ ok: false, error: '刷新未完成，请检查服务连接后重试。' }));
     return true;
   }
   if (message?.type === 'sync-status') {

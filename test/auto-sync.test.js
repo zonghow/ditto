@@ -116,3 +116,33 @@ test('background automatic uploads invoke native fetch without the engine as its
   assert.equal(called, true);
   assert.equal(engine.lastError, null);
 });
+
+test('excludedDomains blocks fullSync, syncTabOrigins, and on-demand automatic capture for blacklisted domains', async () => {
+  const { engine, uploads, saved } = harness();
+  saved.excludedDomains = ['*.unrelated.test', 'sso.example.test'];
+  engine.configure(saved);
+
+  // 1. fullSync skips excluded cookies
+  await engine.fullSync();
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].body.cookies.some(c => c.domain.includes('unrelated.test')), false);
+  assert.equal(uploads[0].body.cookies.some(c => c.name === 'synthetic'), true);
+
+  // 2. syncTabOrigins ignores excluded tab origins completely
+  await engine.syncTabOrigins(['https://app.unrelated.test', 'https://sso.example.test']);
+  assert.equal(uploads.length, 1);
+
+  // 3. automatic() filters excluded requests out of requestIds & snapshot so validateUpload stays consistent
+  engine.accept({
+    requests: [
+      { id: 'req-allowed', origin: 'https://example.com:8443', status: 'waiting' },
+      { id: 'req-blocked', origin: 'https://sso.example.test', status: 'waiting' },
+    ],
+    pending: null,
+  });
+  await engine.automatic();
+  assert.equal(uploads.length, 2);
+  assert.deepEqual(uploads[1].body.requestIds, ['req-allowed']);
+  assert.deepEqual(uploads[1].body.snapshot.origins.map(o => o.origin), ['https://example.com:8443']);
+  assert.equal(engine.completed.has('req-blocked'), true);
+});

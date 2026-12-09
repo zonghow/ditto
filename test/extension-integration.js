@@ -61,20 +61,34 @@ try {
   // Full-profile Cookie sync captures all valid profile cookies so agents keep working offline.
   await source.addCookies([{ url: 'https://offline-agent.test', name: 'offline_cookie', value: 'synthetic-offline-only' }]);
   await popup.locator('#sync').click();
-  await popup.locator('#result').filter({ hasText: '已全量同步' }).waitFor();
+  await popup.locator('#result').filter({ hasText: '已刷新登录态' }).waitFor();
   const pending = sync.summary().applied;
   assert.equal(sync.pending, null);
   assert.equal(pending.mode, 'full');
   assert.ok(pending.cookieCount >= 2, `Expected full sync to include both demo and offline cookies, got ${pending.cookieCount}`);
   assert.equal((await browser.context.cookies('https://offline-agent.test')).some(c => c.name === 'offline_cookie'), true);
+  // Configure collapsible Excluded Sites blacklist and verify blacklisted domains & subdomains never sync.
+  await popup.locator('#exclude-section summary').click();
+  await popup.locator('#excluded-domains').fill('*.blocked-bank.test\nalipay.test');
+  await popup.locator('#save-excluded').click();
+  await popup.locator('#result').filter({ hasText: '已保存 2 个排除域名' }).waitFor();
+  assert.equal(await popup.locator('#exclude-count').textContent(), '2');
+  await source.addCookies([
+    { url: 'https://login.blocked-bank.test', name: 'bank_secret', value: 'never-sync' },
+    { url: 'https://alipay.test', name: 'ali_secret', value: 'never-sync' },
+    { url: 'https://allowed-work.test', name: 'work_ok', value: 'sync-me' },
+  ]);
   // Reopen the popup and repeat without a separate checkbox or permissions.request.
   await popup.reload();
   await popup.locator('#paired').filter({ hasText: '已配对' }).waitFor();
+  assert.equal(await popup.locator('#exclude-count').textContent(), '2');
   await popup.locator('#sync').click();
-  await popup.locator('#result').filter({ hasText: '已全量同步' }).waitFor();
+  await popup.locator('#result').filter({ hasText: '已刷新登录态' }).waitFor();
   const repeated = sync.summary().applied;
   assert.notEqual(repeated.id, pending.id);
-  assert.equal(repeated.cookieCount, pending.cookieCount);
+  assert.equal((await browser.context.cookies('https://allowed-work.test')).some(c => c.name === 'work_ok'), true);
+  assert.equal((await browser.context.cookies('https://login.blocked-bank.test')).length, 0);
+  assert.equal((await browser.context.cookies('https://alipay.test')).length, 0);
   const remotePage = await browser.context.newPage();
   await remotePage.goto(`${base}/demo.html`);
   assert.match(await remotePage.locator('#auth-status').textContent(), /Cookie \+ localStorage 均已恢复/);

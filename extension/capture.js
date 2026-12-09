@@ -45,6 +45,67 @@ export function cookieIdentity(cookie) {
     cookie.partitionKey?.topLevelSite ?? null, cookie.partitionKey?.hasCrossSiteAncestor ?? null]);
 }
 
+function normalizeExcludedRule(raw) {
+  let token = String(raw ?? '').trim();
+  if (!token || token.startsWith('#')) return null;
+  if (/^https?:\/\//i.test(token)) {
+    try { token = new URL(token).hostname; } catch { return null; }
+  } else {
+    token = token.replace(/^\*\./, '').split('/')[0].trim();
+    if (!token.startsWith('[') && token.includes(':')) token = token.split(':')[0];
+  }
+  const host = token.replace(/^(?:\*\.|\.+)/, '').replace(/\.+$/, '').toLowerCase();
+  if (!host || host.length > 253 || host.includes('..')) return null;
+  if (!/^[a-z0-9.-]+$/.test(host) || host.startsWith('-') || host.endsWith('-')) return null;
+  return host;
+}
+
+export function parseExcludedDomains(input) {
+  if (!input) return [];
+  const rawParts = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(/[\r\n]+/).flatMap(line => line.replace(/#.*$/, '').split(/[,;\s]+/))
+      : [];
+  const seen = new Set();
+  const list = [];
+  for (const part of rawParts) {
+    const rule = normalizeExcludedRule(part);
+    if (rule && !seen.has(rule)) {
+      seen.add(rule);
+      list.push(rule);
+      if (list.length >= 500) break;
+    }
+  }
+  return list;
+}
+
+export function isHostExcluded(hostname, excludedDomains) {
+  if (!excludedDomains?.length || !hostname) return false;
+  const host = String(hostname).replace(/^\.+|\.+$/g, '').toLowerCase();
+  if (!host) return false;
+  return excludedDomains.some(rule => host === rule || host.endsWith(`.${rule}`));
+}
+
+export function isOriginExcluded(origin, excludedDomains) {
+  if (!excludedDomains?.length || !origin) return false;
+  try {
+    return isHostExcluded(new URL(origin).hostname, excludedDomains);
+  } catch {
+    return false;
+  }
+}
+
+export function isCookieExcluded(cookie, excludedDomains) {
+  if (!excludedDomains?.length || !cookie) return false;
+  const domain = String(cookie.domain || '').replace(/^\.+|\.+$/g, '').toLowerCase();
+  if (isHostExcluded(domain, excludedDomains)) return true;
+  if (cookie.partitionKey?.topLevelSite && isOriginExcluded(cookie.partitionKey.topLevelSite, excludedDomains)) {
+    return true;
+  }
+  return false;
+}
+
 export function permissionPatterns(origins) {
   // Chrome match patterns do not isolate ports; actual capture still checks exact origins.
   return [...new Set(origins.map(origin => {
@@ -114,9 +175,21 @@ async function captureTabStorage(api, tabId, expectedOrigin) {
   };
 }
 
-export async function captureSnapshot(origins, api = chrome, progress = () => {}) {
+export async function captureSnapshot(origins, api = chrome, progress = () => {}, { excludedDomains = [] } = {}) {
+  const excluded = parseExcludedDomains(excludedDomains);
+  const allowedOrigins = origins.filter(origin => !isOriginExcluded(origin, excluded));
+  if (!allowedOrigins.length) {
+    return {
+      schemaVersion: 1,
+      mode: 'scoped',
+      collectedAt: new Date().toISOString(),
+      cookies: [],
+      origins: [],
+      warnings: [],
+    };
+  }
   progress('permissions');
-  if (api.permissions && !await api.permissions.contains({ origins: permissionPatterns(origins) })) {
+  if (api.permissions && !await api.permissions.contains({ origins: permissionPatterns(allowedOrigins) })) {
     throw new Error('网站访问权限尚未授予。请在 Chrome 扩展详情里将“网站访问权限”设置为“在所有网站上”，再重试。');
   }
   const warnings = [];
@@ -125,14 +198,17 @@ export async function captureSnapshot(origins, api = chrome, progress = () => {}
   const { storeIds, tabs } = await resolveProfileStores(api);
   progress('tabs');
   const allCookies = await collectAllStoreCookies(api, storeIds, warnings, progress);
-  const cookieOrigins = [...new Set(origins.flatMap(origin => [origin, ...parentOrigins(origin)]))];
+  const cookieOrigins = [...new Set(
+    allowedOrigins.flatMap(origin => [origin, ...parentOrigins(origin).filter(p => !isOriginExcluded(p, excluded))]),
+  )];
   const cookies = [];
   for (const cookie of allCookies.values()) {
+    if (isCookieExcluded(cookie, excluded)) continue;
     if (cookieOrigins.some(origin => cookieMatches(cookie, origin))) cookies.push(cookie);
   }
   const originsData = [];
   progress('local-storage');
-  await Promise.all(origins.map(async origin => {
+  await Promise.all(allowedOrigins.map(async origin => {
     const candidates = tabs.filter(tab => {
       try { return !tab.incognito && originOf(tab.url) === origin; } catch { return false; }
     });
@@ -155,7 +231,7 @@ export async function captureSnapshot(origins, api = chrome, progress = () => {}
     originsData.push({ origin, localStorage, ...(sessionStorage.length ? { sessionStorage } : {}) });
   }));
   // Keep original origin ordering deterministic.
-  const order = new Map(origins.map((origin, index) => [origin, index]));
+  const order = new Map(allowedOrigins.map((origin, index) => [origin, index]));
   originsData.sort((a, b) => (order.get(a.origin) ?? 0) - (order.get(b.origin) ?? 0));
   return {
     schemaVersion: 1,
@@ -168,7 +244,8 @@ export async function captureSnapshot(origins, api = chrome, progress = () => {}
   };
 }
 
-export async function captureFullSnapshot(api = chrome, progress = () => {}, { excludeOrigin = null } = {}) {
+export async function captureFullSnapshot(api = chrome, progress = () => {}, { excludeOrigin = null, excludedDomains = [] } = {}) {
+  const excluded = parseExcludedDomains(excludedDomains);
   progress('permissions');
   if (api.permissions && !await api.permissions.contains({ origins: ['https://*/*', 'http://*/*'] })) {
     throw new Error('网站访问权限尚未授予。请在 Chrome 扩展详情里将“网站访问权限”设置为“在所有网站上”，再重试。');
@@ -178,6 +255,10 @@ export async function captureFullSnapshot(api = chrome, progress = () => {}, { e
   const { storeIds, tabs } = await resolveProfileStores(api);
   progress('tabs');
   const allCookies = await collectAllStoreCookies(api, storeIds, warnings, progress);
+  const cookies = [];
+  for (const cookie of allCookies.values()) {
+    if (!isCookieExcluded(cookie, excluded)) cookies.push(cookie);
+  }
 
   // Pick one representative tab (preferring active) per open http/https origin.
   const tabByOrigin = new Map();
@@ -188,6 +269,7 @@ export async function captureFullSnapshot(api = chrome, progress = () => {}, { e
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) continue;
     const origin = parsed.origin;
     if (excludeOrigin && origin === excludeOrigin && ['/', '/index.html'].includes(parsed.pathname)) continue;
+    if (isOriginExcluded(origin, excluded)) continue;
     const prev = tabByOrigin.get(origin);
     if (!prev || (tab.active && !prev.active)) tabByOrigin.set(origin, tab);
   }
@@ -212,7 +294,7 @@ export async function captureFullSnapshot(api = chrome, progress = () => {}, { e
     schemaVersion: 1,
     mode: 'full',
     collectedAt: new Date().toISOString(),
-    cookies: [...allCookies.values()],
+    cookies,
     origins: originsData,
     warnings: [...new Set(warnings)],
   };
@@ -223,7 +305,7 @@ const VIEWER_SESSION_SECONDS = 400 * 24 * 60 * 60;
 
 export function parsePairingInput(raw, rawToken = '') {
   const trimmed = String(raw ?? '').trim();
-  if (!trimmed) throw new Error('请输入开发机服务地址，例如 http://10.0.0.2:3217');
+  if (!trimmed) throw new Error('请输入服务地址，例如 http://127.0.0.1:3217');
   const explicitToken = typeof rawToken === 'string' && rawToken.trim() ? rawToken.trim() : '';
   if (trimmed.startsWith('{')) {
     let parsed;
@@ -243,7 +325,7 @@ export function parsePairingInput(raw, rawToken = '') {
 }
 
 export function syncEndpoint(settings) {
-  if (!settings?.endpoint) throw new Error('请先连接开发机服务地址。');
+  if (!settings?.endpoint) throw new Error('请先连接服务地址。');
   return originOf(settings.endpoint);
 }
 

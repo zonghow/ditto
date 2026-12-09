@@ -1,12 +1,14 @@
 import {
   clearViewerSessionCookie,
   installViewerSessionCookie,
+  parseExcludedDomains,
   parsePairingInput,
   verifyPairing,
 } from './capture.js';
 
 const $ = id => document.getElementById(id);
 let settings = null;
+let excludedDomains = [];
 let toastTimer = null;
 
 function result(message) {
@@ -22,9 +24,23 @@ function paired() {
   $('connected-bar').hidden = !settings;
 }
 
-const saved = await chrome.storage.local.get(['settings', 'autoSyncStatus']);
+function renderExcluded(list = excludedDomains) {
+  excludedDomains = parseExcludedDomains(list);
+  const input = $('excluded-domains');
+  if (input && document.activeElement !== input) {
+    input.value = excludedDomains.join('\n');
+  }
+  const badge = $('exclude-count');
+  if (badge) {
+    badge.hidden = excludedDomains.length === 0;
+    badge.textContent = String(excludedDomains.length);
+  }
+}
+
+const saved = await chrome.storage.local.get(['settings', 'autoSyncStatus', 'excludedDomains']);
 settings = saved.settings || null;
 paired();
+renderExcluded(saved.excludedDomains);
 
 function showStatus(status = saved.autoSyncStatus) {
   const pill = $('automatic-status');
@@ -33,7 +49,7 @@ function showStatus(status = saved.autoSyncStatus) {
     pill.textContent = '未配对';
     pill.dataset.state = 'idle';
   } else if (status?.uploading) {
-    pill.textContent = '同步中';
+    pill.textContent = '更新中';
     pill.dataset.state = 'uploading';
   } else {
     pill.textContent = labels[status?.connection] || '连接中';
@@ -45,19 +61,28 @@ function showStatus(status = saved.autoSyncStatus) {
   if (status?.error) {
     meta.textContent = status.error;
   } else if (status?.lastUpload?.at) {
-    const modeText = status.lastUpload.mode === 'full' ? '全量' : status.lastUpload.mode === 'tab' ? '新标签页' : '按需';
     const time = new Date(status.lastUpload.at).toLocaleTimeString();
-    meta.textContent = `最近${modeText}同步 ${time} · ${status.lastUpload.cookieCount ?? 0} Cookie / ${status.lastUpload.storageCount ?? 0} Storage`;
+    meta.textContent = `会话已就绪 · 最近更新 ${time}`;
   } else {
-    meta.textContent = '每 5 分钟全量同步 Cookie · 新开页主动同步';
+    meta.textContent = settings ? '会话保持连接中' : '连接后保持会话就绪';
   }
 }
 
 showStatus();
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.autoSyncStatus) showStatus(changes.autoSyncStatus.newValue);
+  if (area !== 'local') return;
+  if (changes.autoSyncStatus) showStatus(changes.autoSyncStatus.newValue);
+  if (changes.excludedDomains) renderExcluded(changes.excludedDomains.newValue);
 });
 chrome.runtime.sendMessage({ type: 'sync-status' }).then(response => showStatus(response?.status)).catch(() => {});
+
+async function saveExcluded() {
+  const next = parseExcludedDomains($('excluded-domains')?.value || '');
+  await chrome.storage.local.set({ excludedDomains: next });
+  if ($('excluded-domains')) $('excluded-domains').value = next.join('\n');
+  renderExcluded(next);
+  result(next.length ? `已保存 ${next.length} 个排除域名` : '已清空排除站点');
+}
 
 async function connectService() {
   try {
@@ -86,7 +111,7 @@ async function connectService() {
       ? `已连接 ${settings.endpoint}，当前浏览器访问观测页将自动免登`
       : `已连接 ${settings.endpoint}`);
   } catch (error) {
-    result(error.message || '地址格式无效，例如 http://10.0.0.2:3217');
+    result(error.message || '地址格式无效，例如 http://127.0.0.1:3217');
   } finally {
     $('save-pairing').disabled = false;
   }
@@ -95,19 +120,25 @@ async function connectService() {
 $('save-pairing').addEventListener('click', connectService);
 $('pairing').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); connectService(); } });
 $('pairing-token')?.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); connectService(); } });
+$('save-excluded')?.addEventListener('click', () => { saveExcluded().catch(err => result(err.message || '保存失败')); });
+$('excluded-domains')?.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    saveExcluded().catch(err => result(err.message || '保存失败'));
+  }
+});
 $('sync').addEventListener('click', async () => {
   try {
-    if (!settings) throw new Error('请先连接开发机地址');
+    if (!settings) throw new Error('请先连接服务地址');
     $('sync').disabled = true;
     const response = await chrome.runtime.sendMessage({ type: 'sync-now' });
-    if (!response?.ok) throw new Error(response?.error || '同步未完成');
-    const pending = response.pending;
-    result(`已全量同步 ${pending.cookieCount ?? pending.importedCookies ?? 0} Cookie · ${pending.storageCount ?? pending.importedStorage ?? 0} Storage`);
-  } catch (error) { result(error.message || '同步失败'); }
+    if (!response?.ok) throw new Error(response?.error || '刷新未完成');
+    result('已刷新登录态');
+  } catch (error) { result(error.message || '刷新失败'); }
   finally { $('sync').disabled = false; }
 });
 $('viewer').addEventListener('click', async () => {
-  if (!settings?.endpoint) { result('请先填写开发机地址'); return; }
+  if (!settings?.endpoint) { result('请先填写服务地址'); return; }
   if (settings.syncToken && chrome.cookies?.get) {
     try {
       const existing = await chrome.cookies.get({ url: `${settings.endpoint}/api`, name: 'ditto_session' });

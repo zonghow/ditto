@@ -1,13 +1,13 @@
 ---
 name: ditto
-description: 操作开发机上的 Ditto 专用 Chromium 浏览器，自动复用主力电脑 Chrome 插件全量同步的登录态（Cookie / localStorage / sessionStorage），进行网页浏览、元素交互、控制台/网络排障、文件上传、JS 执行与截图。支持多 Agent 会话并发隔离。
+description: 操作本机或远程开发机上的 Ditto 独立影子浏览器（专用无头 Chromium），自动继承用户 Chrome 插件同步的真实登录态（Cookie / Storage），零窗口抢焦点，支持多 Agent 会话并发隔离、网页交互、控制台/网络排障、文件上传、JS 执行与截图。
 ---
 
 # Ditto Browser Skill
 
-`ditto` 控制运行在当前开发机上的专用无头 Chromium（默认服务端口 `3217`，Agent 控制接口默认仅本机 `127.0.0.1` 可访问），不会抢占用户主力电脑的本地浏览器焦点，同时原生支持**多个 Agent 会话并发操作各自的独立标签页**。
+`ditto` 控制运行在当前机器（本机或远程开发机）上的独立无头 Chromium（默认服务端口 `3217`，Agent 控制接口默认仅本机 `127.0.0.1` 可访问），**绝不抢占用户日常浏览器的窗口或标签页焦点**，同时原生支持**多个 Agent 会话并发操作各自的独立标签页**。
 
-用户在主力电脑 Chrome 安装并连接 Ditto 插件后，插件会**后台每 5 分钟全量同步浏览器所有 Cookie + 已打开页的 Storage，并在新开标签页时主动同步**——即使主力电脑合盖关机离线，开发机 Chromium Profile 中依然保留着完整持久化的 Cookie，你可以直接继续浏览和操作。主力电脑在线时，调用 `ditto open <url>` 或 `ditto sync` 还会即时拉取最新登录态。
+用户在日常使用的 Chrome 安装并连接 Ditto 插件后，登录态会在后台保持增量同步并持久化保存在 Ditto 独立的 Chromium Profile 中——即使日常 Chrome 关闭或远程情况下主力电脑合盖离线，依然可以直接继续浏览和操作。扩展在线时，调用 `ditto open <url>` 或 `ditto sync` 还会即时刷新目标站点的最新会话。
 
 ## 核心工作流（多会话并发安全规范）
 
@@ -63,8 +63,8 @@ ditto screenshot [path] [--full-page] --tab <id>         # 保存 PNG 截图（�
 
 1. **发现页面仍处于未登录状态时**：
    - 先运行 `ditto status` 检查 `extensionConnected`：
-     - 若 `extensionConnected: false`：主力电脑可能已关机或未连插件（远端已有全量同步的 Cookie 会自动生效）；若该站点 Cookie 过期或未同步过，提示用户在主力电脑打开 Chrome 连接 Ditto 插件（`http://<开发机IP>:3217`），或直接在观测页手动登录。
-     - 若 `extensionConnected: true`：执行 `ditto sync --tab <id>` 强制拉取并刷新。注意 `localStorage` / `sessionStorage` 仅在主力电脑打开了对应同源标签页时才能采集；如果返回中的 `missingStorageOrigins` 包含目标站点，可提示用户在主力电脑打开一次该网站后再执行 `ditto sync --tab <id>`。
+     - 若 `extensionConnected: false`：日常 Chrome 可能未打开或尚未连接插件（Profile 中已持久化的登录态仍会自动生效）；若该站点会话过期或未同步过，提示用户在 Chrome 连接 Ditto 插件（本机填 `http://127.0.0.1:3217`，远程开发机填 `http://<开发机IP>:3217`），或直接在观测页手动登录。
+     - 若 `extensionConnected: true`：执行 `ditto sync --tab <id>` 刷新会话（同时确认该域名未被用户在插件的「排除站点」中屏蔽）。注意 `localStorage` / `sessionStorage` 仅在日常 Chrome 打开了对应同源标签页时才能读取；如果返回中的 `missingStorageOrigins` 包含目标站点，可提示用户在日常 Chrome 打开一次该网站后再执行 `ditto sync --tab <id>`。
 2. **遇到图形验证码 / 滑块 / 扫码登录 / 二次验证（2FA）时**：
    - **严禁自行破解或绕过验证码**。
-   - 直接告知用户打开观测控制台 `http://<开发机IP>:3217`（或点浏览器插件右上角「观测页 ↗」），切换到你的标签页即可**直接点击与输入**（观测页默认始终可交互；如遇到跨域登录 iframe、Canvas 验证码或滑块拖拽，可点击标签栏最右侧的设置齿轮打开抽屉，开启全局「画面直连」开关直接操作）。用户完成后会话持久保存在 Chromium Profile 中，你直接继续后续操作即可。
+   - 直接告知用户打开观测控制台（本机 `http://127.0.0.1:3217` / 远程 `http://<开发机IP>:3217`，或点浏览器插件右上角「观测页 ↗」），切换到你的标签页即可**直接点击与输入**（观测页默认始终可交互；如遇到跨域登录 iframe、Canvas 验证码或滑块拖拽，可点击标签栏最右侧的设置齿轮打开抽屉，开启全局「画面直连」开关直接操作）。用户完成后会话持久保存在 Chromium Profile 中，你直接继续后续操作即可。

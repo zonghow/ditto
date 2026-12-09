@@ -19,7 +19,7 @@
   <main>
     <section id="pairing-section" class="card">
       <div class="input-stack">
-        <input id="pairing" type="text" autocomplete="off" spellcheck="false" placeholder="服务地址，如 http://开发机IP:3217" aria-label="开发机服务地址">
+        <input id="pairing" type="text" autocomplete="off" spellcheck="false" placeholder="服务地址，如 http://127.0.0.1:3217" aria-label="Ditto 服务地址">
         <div class="input-group">
           <input id="pairing-token" type="password" autocomplete="off" spellcheck="false" placeholder="Token（开启鉴权时填写）" aria-label="访问 Token">
           <button id="save-pairing" class="btn-primary" type="button">连接</button>
@@ -34,9 +34,23 @@
     </section>
 
     <section class="card controls-card">
-      <button id="sync" class="btn-secondary" type="button">立即全量同步</button>
-      <div id="last-sync-meta" class="sync-meta">每 5 分钟全量同步 Cookie · 新开页主动同步</div>
+      <button id="sync" class="btn-secondary" type="button">刷新登录态</button>
+      <div id="last-sync-meta" class="sync-meta">连接后保持会话就绪</div>
     </section>
+
+    <details id="exclude-section" class="exclude-details">
+      <summary class="exclude-summary">
+        <span>排除站点</span>
+        <span id="exclude-count" class="exclude-badge" hidden>0</span>
+      </summary>
+      <div class="exclude-body">
+        <textarea id="excluded-domains" rows="3" spellcheck="false" placeholder="每行一个域名，如 alipay.com 或 *.bank.com" aria-label="排除站点域名列表"></textarea>
+        <div class="exclude-actions">
+          <span class="exclude-hint">列表内的域名及其子域名不参与会话同步</span>
+          <button id="save-excluded" class="btn-ghost" type="button">保存</button>
+        </div>
+      </div>
+    </details>
 
     <div id="result" class="toast" role="status" hidden></div>
   </main>

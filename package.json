@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/zonghow/ditto/issues"
   },
-  "description": "Give remote Linux coding agents a real logged-in Chromium with offline-resilient Cookie/Storage sync, multi-agent tab isolation, and a live rrweb + CDP web console.",
+  "description": "Shadow browser for coding agents — dedicated headless Chromium with real Chrome session sync, zero focus stealing, multi-agent tab isolation, and a live rrweb + CDP web console (local & remote).",
   "keywords": [
     "ai-agent",
     "coding-agent",
@@ -21,7 +21,7 @@
     "rrweb",
     "cdp",
     "chrome-extension",
-    "cookie-sync",
+    "shadow-browser",
     "mcp"
   ],
   "type": "module",
@@ -33,6 +33,9 @@
   },
   "scripts": {
     "start": "node src/main.js",
+    "local:up": "sh scripts/local-up.sh up",
+    "local:down": "sh scripts/local-up.sh down",
+    "local:status": "sh scripts/local-up.sh status",
     "docker:up": "sh scripts/docker-up.sh",
     "install:skill": "sh scripts/install-skill.sh",
     "test": "node --test test/*.test.js",

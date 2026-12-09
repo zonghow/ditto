@@ -67,17 +67,22 @@ The companion service attaches to the existing Chromium over CDP (`127.0.0.1:922
 
 ---
 
-## 3. Native Host Run (No Docker)
+## 3. Native Local Background Service (No Docker · macOS & Linux)
 
-Requires **Node.js 22+** and Chromium (or Playwright Chromium):
+Requires **Node.js 22+** (no Docker Desktop needed). `scripts/local-up.sh` automatically installs production dependencies, downloads a dedicated Playwright Chromium binary on first run, and runs Ditto in the background bound to `127.0.0.1:3217` by default:
 
 ```bash
-npm ci --ignore-scripts
-npx playwright install chromium
-npm start
+sh scripts/local-up.sh          # Start (or restart) background daemon & wait for /health
+sh scripts/install-skill.sh     # Install ~/.local/bin/ditto & Agent Skill
+ditto status                    # Verify readiness
+
+# Lifecycle helpers
+sh scripts/local-up.sh status
+sh scripts/local-up.sh logs
+sh scripts/local-up.sh down
 ```
 
-You can also point Ditto to an existing Chromium binary via `DITTO_CHROMIUM_PATH=/usr/bin/chromium`.
+For foreground development, run `npm start`. You can also point Ditto to a custom Chromium binary via `DITTO_CHROMIUM_PATH=/path/to/chromium` (or `"chromiumPath"` in `~/.local/share/ditto/config.json`).
 
 ---
 

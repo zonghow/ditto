@@ -1107,14 +1107,13 @@ function updateSync(sync) {
   $('#sync-status').replaceChildren();
   const append = text => $('#sync-status').append(element('p', '', text));
   if (pending) {
-    append(`正在同步：${pending.cookieCount} Cookie · ${pending.originCount} 个站点`);
+    append('正在更新登录态…');
   } else if (!applied) append('尚未接收登录态');
   if (applied) {
-    const modeTag = applied.mode === 'full' ? '全量' : '按需';
-    append(`最近${modeTag}同步：${new Date(applied.appliedAt).toLocaleTimeString()} · ${applied.importedCookies} Cookie / ${applied.importedStorage} Storage`);
+    append(`会话已就绪 · 最近更新 ${new Date(applied.appliedAt).toLocaleTimeString()}`);
   }
   const waiting = state.cookieSync?.requests?.filter(request => request.status === 'waiting') || [];
-  if (waiting.length) append(`等待主力机同步：${waiting.length} 个站点`);
+  if (waiting.length) append(`等待浏览器同步：${waiting.length} 个站点`);
   $('#sync-warnings').replaceChildren(...[...(pending?.warnings || []), ...(applied?.importWarnings || [])].map(text => element('li', '', text)));
 }
 
@@ -1549,21 +1548,21 @@ $('#request-cookies').addEventListener('click', async () => {
   if (!tab?.url) return;
   try {
     const origin = new URL(tab.url).origin;
-    operation('正在从主力机同步登录态…', 'pending');
+    operation('正在刷新当前站点登录态…', 'pending');
     const result = await api('/api/sync/request', {
       method: 'POST',
       body: JSON.stringify({ origin, url: tab.url, tabId: selected, wait: true }),
     });
     updateState(await api('/api/state'));
     if (result.synced) {
-      operation('已同步登录态并刷新页面');
+      operation('已更新登录态并刷新页面');
       const missing = result.missingStorageOrigins?.length
-        ? `（提示：主力机未打开 ${result.missingStorageOrigins[0]}，仅同步了 Cookie）`
+        ? `（提示：Chrome 未打开 ${result.missingStorageOrigins[0]}，仅更新了 Cookie）`
         : '';
-      toast(`已从主力机重新同步登录态并刷新当前页面。${missing}`);
+      toast(`已重新同步登录态并刷新当前页面。${missing}`);
     } else {
       operation('');
-      toast('已向主力机扩展请求同步；请确认主力机扩展在线。');
+      toast('已向浏览器扩展请求同步；请确认扩展已连接（且未排除该站点）。');
     }
   } catch (error) {
     operation(error.message, 'error');
