@@ -185,6 +185,7 @@ Ditto/
 ├── skills/ditto/         # Ready-to-install Coding Agent SKILL.md
 ├── deploy/               # Legacy Docker 18 Dockerfile, installer & seccomp profile
 ├── docs/                 # Deployment guide & visual assets
+├── site/                 # Official zero-build website (GitHub Pages)
 └── test/                 # Unit tests + real Chromium, attach & MV3 extension integration suites
 ```
 

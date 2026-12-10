@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ditto — The Shadow Browser for Coding Agents</title>
+  <meta name="description" content="Real Chrome sessions in a dedicated background Chromium. Zero focus stealing, isolated agent tabs, and instant live takeover — locally or on remote devboxes.">
+  <meta name="keywords" content="Ditto, coding agent browser, shadow browser, Claude Code, Codex, OpenCode, Playwright MCP, rrweb, CDP screencast">
+  <meta name="theme-color" content="#08090a">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Ditto — The Shadow Browser for Coding Agents">
+  <meta property="og:description" content="Real Chrome sessions in a dedicated background browser. Zero focus stealing, isolated agent tabs, instant live takeover.">
+  <meta property="og:image" content="./og-card.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ditto — The Shadow Browser for Coding Agents">
+  <meta name="twitter:description" content="Real Chrome sessions in a dedicated background browser. Zero focus stealing, isolated agent tabs, instant live takeover.">
+  <meta name="twitter:image" content="./og-card.svg">
+
+  <link rel="icon" href="./favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="./favicon.svg">
+  <link rel="apple-touch-icon" href="./favicon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;560;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./styles.css?v=20261210a">
+  <script type="module" src="./app.js?v=20261210a"></script>
+</head>
+<body>
+  <div class="page-rails" aria-hidden="true"></div>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- Fixed Topbar -->
+  <header class="site-header">
+    <div class="site-container header-inner">
+      <a class="brand-link" href="#top" aria-label="Ditto Home">
+        <svg class="brand-icon ditto-logo" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+          <rect width="256" height="256" rx="58" fill="#0a0b0e"/>
+          <rect class="card-rim" x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2.5"/>
+          <path class="slash-frame" d="M 94.75 55.51 A 8.5 8.5 0 0 1 102.5 50.5 L 137.79 50.5 A 4.5 4.5 0 0 1 141.89 56.85 L 77.25 200.49 A 8.5 8.5 0 0 1 69.5 205.5 L 34.21 205.5 A 4.5 4.5 0 0 1 30.11 199.15 L 94.75 55.51 Z" stroke="#ffffff" stroke-width="13" stroke-linejoin="round"/>
+          <path class="slash-frame" d="M 178.75 55.51 A 8.5 8.5 0 0 1 186.5 50.5 L 221.79 50.5 A 4.5 4.5 0 0 1 225.89 56.85 L 161.25 200.49 A 8.5 8.5 0 0 1 153.5 205.5 L 118.21 205.5 A 4.5 4.5 0 0 1 114.11 199.15 L 178.75 55.51 Z" stroke="#ffffff" stroke-width="13" stroke-linejoin="round"/>
+          <path class="slash-ghost-2" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#6b95ff" fill-opacity="0.38"/>
+          <path class="slash-ghost-1" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#ffffff" fill-opacity="0.44"/>
+          <path class="slash-slider" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#ffffff"/>
+        </svg>
+        <span>ditto</span>
+        <span class="brand-tag">MIT</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#compare" data-i18n="nav.compare">Compare</a>
+        <a class="nav-link" href="#scenarios" data-i18n="nav.scenarios">Use Cases</a>
+        <a class="nav-link" href="#topology" data-i18n="nav.topology">Deploy</a>
+        <a class="nav-link" href="#features" data-i18n="nav.features">Features</a>
+        <a class="nav-link" href="#install" data-i18n="nav.install">Quick Start</a>
+        <a class="nav-link" href="#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button class="lang-btn" type="button" data-lang-btn="en" aria-pressed="true">EN</button>
+          <button class="lang-btn" type="button" data-lang-btn="zh" aria-pressed="false">中文</button>
+        </div>
+        <a class="btn btn-outline" href="https://github.com/zonghow/ditto" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.07 11.07 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary" href="#install" data-i18n="nav.cta">Get Started</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="site-container hero-section">
+      <div class="hero-header">
+        <a class="announce-pill" href="#scenarios">
+          <span class="announce-badge" data-i18n="hero.badge">New</span>
+          <span data-i18n="hero.announce">Works on your local laptop and on remote SSH devboxes</span>
+          <span class="announce-arrow" aria-hidden="true">→</span>
+        </a>
+
+        <h1 class="text-display" data-i18n="hero.title">The shadow browser for coding agents.</h1>
+
+        <p class="text-lede" data-i18n="hero.lede">
+          Real Chrome sessions in a dedicated background browser. Zero focus stealing, isolated agent tabs, instant live takeover.
+        </p>
+
+        <div class="hero-cta-row">
+          <a class="btn btn-primary btn-lg" href="#install" data-i18n="hero.primaryCta">Quick Start</a>
+          <a class="btn btn-outline btn-lg" href="https://github.com/zonghow/ditto" target="_blank" rel="noopener">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.07 11.07 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+            <span data-i18n="hero.secondaryCta">View on GitHub</span>
+          </a>
+        </div>
+
+        <!-- Agent Prompt Quick-Install Box -->
+        <div class="quick-install-card">
+          <div class="install-tabs-bar">
+            <span class="install-card-label">
+              <span class="agent-dot codex"></span>
+              <span data-i18n="installBox.label">Paste into your coding agent</span>
+            </span>
+            <button id="copy-install-btn" class="copy-cmd-btn" data-copy-prompt type="button">
+              <span data-copy-label data-i18n="installBox.copy">Copy Prompt</span>
+            </button>
+          </div>
+          <div id="install-code-output" class="install-code-body" data-i18n="installBox.cmdAgent">Clone https://github.com/zonghow/ditto.git to ~/ditto, follow ~/ditto/INSTALL.md to start Ditto, install the CLI &amp; Skill, and send me the console URL.</div>
+          <div class="install-hint">
+            <span id="install-mode-note" data-i18n="installBox.noteAgent">Works locally or over SSH · Claude Code, Codex, OpenCode &amp; Cursor.</span>
+            <a href="https://github.com/zonghow/ditto/blob/main/INSTALL.md" target="_blank" rel="noopener" style="color:var(--blue-text)">INSTALL.md ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Animated Multi-Agent Stage (Two Separate Windows, No Switcher Pills) -->
+      <div class="hero-stage-wrap">
+        <div class="mock-console-grid">
+          <!-- Window 1 (Left): Ditto Web Console Driven Live by Parallel Agents -->
+          <div class="mock-browser-pane">
+            <div class="mock-tabstrip">
+              <div class="mock-window-dots" aria-hidden="true"><span class="dot-r"></span><span class="dot-y"></span><span class="dot-g"></span></div>
+              <button id="mock-overview-btn" class="mock-logo-btn" type="button" title="Tab Overview Wall" aria-label="Tab Overview Wall">
+                <svg class="ditto-logo" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+                  <rect width="256" height="256" rx="58" fill="#0a0b0e"/>
+                  <rect class="card-rim" x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#ffffff" stroke-opacity="0.2" stroke-width="2.5"/>
+                  <path class="slash-frame" d="M 94.75 55.51 A 8.5 8.5 0 0 1 102.5 50.5 L 137.79 50.5 A 4.5 4.5 0 0 1 141.89 56.85 L 77.25 200.49 A 8.5 8.5 0 0 1 69.5 205.5 L 34.21 205.5 A 4.5 4.5 0 0 1 30.11 199.15 L 94.75 55.51 Z" stroke="#ffffff" stroke-width="13" stroke-linejoin="round"/>
+                  <path class="slash-frame" d="M 178.75 55.51 A 8.5 8.5 0 0 1 186.5 50.5 L 221.79 50.5 A 4.5 4.5 0 0 1 225.89 56.85 L 161.25 200.49 A 8.5 8.5 0 0 1 153.5 205.5 L 118.21 205.5 A 4.5 4.5 0 0 1 114.11 199.15 L 178.75 55.51 Z" stroke="#ffffff" stroke-width="13" stroke-linejoin="round"/>
+                  <path class="slash-ghost-2" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#6b95ff" fill-opacity="0.38"/>
+                  <path class="slash-ghost-1" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#ffffff" fill-opacity="0.44"/>
+                  <path class="slash-slider" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#ffffff"/>
+                </svg>
+              </button>
+              <div id="live-tab-list" class="live-tab-list" role="tablist" aria-label="Ditto Console Tabs"></div>
+              <span id="live-newtab-plus" class="live-newtab-plus" aria-hidden="true">＋</span>
+            </div>
+
+            <div class="mock-toolbar">
+              <div class="mock-nav-arrows" aria-hidden="true">← → ↻</div>
+              <div class="mock-url-box">
+                <span id="mock-url" class="mock-url-text">https://linear.app/acme/issue/ENG-412</span>
+                <span id="mock-cookie-badge" class="mock-session-tag">SSO Ready</span>
+              </div>
+              <span id="mock-engine-badge" class="mock-mode-badge">rrweb · Live</span>
+            </div>
+
+            <div id="mock-viewport" class="mock-viewport">
+              <div id="mock-page-stage" class="mock-page-stage"></div>
+              <!-- Floating Multiplayer-Style Agent Cursor inside Ditto Console -->
+              <div id="sim-agent-cursor" class="sim-agent-cursor" aria-hidden="true">
+                <svg class="sim-cursor-arrow" viewBox="0 0 18 18" fill="none">
+                  <path d="M2.2 1.8L15.6 7.4L9.4 9.5L7.1 15.6L2.2 1.8Z" fill="currentColor" stroke="#08090a" stroke-width="1.4" stroke-linejoin="round"/>
+                </svg>
+                <span id="sim-cursor-label" class="sim-cursor-label">Claude</span>
+                <span id="sim-cursor-burst" class="sim-cursor-burst"></span>
+              </div>
+            </div>
+
+            <div class="mock-progress-track" aria-hidden="true">
+              <div id="mock-progress-fill" class="mock-progress-fill"></div>
+            </div>
+
+            <div class="mock-statusbar">
+              <div id="live-session-chips" class="live-session-chips"></div>
+              <div id="live-timeline-dots" class="live-timeline-dots" aria-label="Animation steps"></div>
+            </div>
+          </div>
+
+          <!-- Window 2 (Right): User's 3 Parallel Coding Agent Sessions -->
+          <aside class="mock-side-pane" aria-label="Parallel Coding Agent Sessions">
+            <div class="mock-side-header">
+              <div class="mock-window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span id="mock-side-title" class="mock-term-title">&gt;_ 3 Parallel Agent Sessions</span>
+              <span class="mock-term-live"><span class="live-pulse-dot"></span><span id="mock-side-live-label">Running</span></span>
+            </div>
+            <div id="mock-side-body" class="mock-side-body live-agents-stack"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Compatible Agents Strip -->
+    <section class="agents-strip" id="agents">
+      <div class="site-container agents-strip-inner">
+        <span class="agents-caption" data-i18n="agents.caption">Works with your agents out of the box</span>
+        <div class="agents-badges">
+          <span class="agent-pill"><span class="agent-dot claude"></span>Claude Code</span>
+          <span class="agent-pill"><span class="agent-dot codex"></span>OpenAI Codex</span>
+          <span class="agent-pill"><span class="agent-dot opencode"></span>OpenCode</span>
+          <span class="agent-pill"><span class="agent-dot cursor"></span>Cursor &amp; Windsurf</span>
+          <span class="agent-pill"><span class="agent-dot opencode"></span>Playwright MCP</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison Matrix (Moved right below Hero & Agents strip) -->
+    <section class="section-block reveal" id="compare">
+      <div class="site-container">
+        <div class="section-head-split">
+          <span class="section-eyebrow" data-i18n="cmp.eyebrow">Why Ditto</span>
+          <h2 class="text-heading" data-i18n="cmp.title">Every browser setup for agents has a catch. Except this one.</h2>
+          <p class="text-lede" data-i18n="cmp.lede">
+            Attaching to Chrome hijacks focus. Headless Playwright starts logged out. IDE webviews lock you in. Cloud sandboxes upload your cookies to third parties.
+          </p>
+        </div>
+
+        <div class="compare-table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th data-i18n="cmp.colCap">Capability</th>
+                <th class="col-ditto" data-i18n="cmp.colDitto">Ditto (Shadow Browser)</th>
+                <th data-i18n="cmp.colAttach">Attach to Daily Chrome</th>
+                <th data-i18n="cmp.colHeadless">Headless Playwright / CLI</th>
+                <th data-i18n="cmp.colIde">IDE Built-in Browser</th>
+                <th data-i18n="cmp.colCloud">Cloud Browser APIs</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="cmp.r1Name">Real Chrome login state (SSO / Cookies / Storage)</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r1Ditto">✓ Silent background sync</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r1Attach">Shares live profile</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r1Headless">✕ Manual auth.json</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r1Ide">✕ Re-login per IDE</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r1Cloud">✕ Upload cookies to cloud</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp.r3Name">No focus stealing or yellow debugger banner</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r3Ditto">✓ Isolated background process</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r3Attach">✕ Steals focus + kicks F12</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r3Headless">✓ Headless</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r3Ide">✓ Inside IDE pane</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r3Cloud">✓ Remote</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp.r4Name">Parallel multi-agent tab isolation</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r4Ditto">✓ Per-agent --tab + Wall</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r4Attach">✕ Active tab collisions</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r4Headless">Manual multi-process</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r4Ide">✕ Bound to one IDE</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r4Cloud">Billed per session</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp.r6Name">Live console &amp; 0ms 2FA / CAPTCHA takeover</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r6Ditto">✓ &lt;5 KB/s DOM + Retina 2x</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r6Attach">Interrupts active window</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r6Headless">✕ Blind (screenshots only)</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r6Ide">Inside that IDE only</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r6Cloud">High-latency remote video</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp.r7Name">Works across any CLI or IDE coding agent</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r7Ditto">✓ Claude / Codex / Cursor / MCP</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r7Attach">Single-client lockouts</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r7Headless">✓ Universal</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r7Ide">✕ Locked to one editor</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r7Cloud">Requires API key &amp; SDK</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp.r9Name">Remote SSH devbox &amp; laptop-asleep persistence</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r9Ditto">✓ Stays logged in overnight</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r9Attach">✕ Needs awake local Chrome</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r9Headless">Runs remotely, logged out</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r9Ide">✕ Desktop app only</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r9Cloud">✓ Cloud hosted</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp.r11Name">Data sovereignty &amp; cost</td>
+                <td class="col-ditto"><span class="cmp-yes" data-i18n="cmp.r11Ditto">✓ 100% self-hosted · Free MIT</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r11Attach">✓ Local · Free</span></td>
+                <td><span class="cmp-yes" data-i18n="cmp.r11Headless">✓ Local · Free OSS</span></td>
+                <td><span class="cmp-warn" data-i18n="cmp.r11Ide">Tied to IDE subscription</span></td>
+                <td><span class="cmp-no" data-i18n="cmp.r11Cloud">✕ Metered pricing · Cloud data</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Use Cases Section -->
+    <section class="section-block reveal" id="scenarios">
+      <div class="site-container">
+        <div class="section-head-split">
+          <span class="section-eyebrow" data-i18n="uc.eyebrow">Use Cases</span>
+          <h2 class="text-heading" data-i18n="uc.title">Built for how you actually work with agents.</h2>
+          <p class="text-lede" data-i18n="uc.lede">
+            Whether you build UIs locally, query internal SSO portals, or run overnight swarms on a remote server.
+          </p>
+        </div>
+
+        <div class="scenarios-grid">
+          <article class="scenario-card">
+            <span class="scenario-tag" data-i18n="uc.c1Tag">Local Full-Stack</span>
+            <h3 data-i18n="uc.c1Title">Self-verifying UI &amp; E2E loop</h3>
+            <p data-i18n="uc.c1Desc">Let your agent edit code, test live on localhost:3000, inspect Console &amp; Network errors, and fix bugs without stealing your window focus.</p>
+          </article>
+
+          <article class="scenario-card">
+            <span class="scenario-tag" data-i18n="uc.c2Tag">Corporate SSO</span>
+            <h3 data-i18n="uc.c2Title">Internal docs, tickets &amp; dashboards</h3>
+            <p data-i18n="uc.c2Desc">No API tokens to scrape. Agents read specs, check Grafana/Sentry metrics, and update internal portals using your real Chrome sessions.</p>
+          </article>
+
+          <article class="scenario-card">
+            <span class="scenario-tag" data-i18n="uc.c3Tag">Remote SSH</span>
+            <h3 data-i18n="uc.c3Title">Logged-in browser on headless servers</h3>
+            <p data-i18n="uc.c3Desc">Give remote Linux devboxes an authenticated browser without VNC lag. Close your laptop lid and let remote agents keep working overnight.</p>
+          </article>
+
+          <article class="scenario-card">
+            <span class="scenario-tag" data-i18n="uc.c4Tag">Parallel Swarms</span>
+            <h3 data-i18n="uc.c4Title">5 agents browsing at once</h3>
+            <p data-i18n="uc.c4Desc">Run multiple Claude Code and Codex worktrees concurrently — each isolated in its own --tab lease and visible on one Overview Wall.</p>
+          </article>
+
+          <article class="scenario-card">
+            <span class="scenario-tag" data-i18n="uc.c5Tag">Human-in-the-Loop</span>
+            <h3 data-i18n="uc.c5Title">2FA &amp; CAPTCHA handoff in 2 seconds</h3>
+            <p data-i18n="uc.c5Desc">Pure scripts stall at QR logins and slider CAPTCHAs. Step in live from the console in 0ms, pass the check, and let the agent finish.</p>
+          </article>
+
+          <article class="scenario-card">
+            <span class="scenario-tag" data-i18n="uc.c6Tag">Bug Triage</span>
+            <h3 data-i18n="uc.c6Title">Reproduce &amp; leave the tab open</h3>
+            <p data-i18n="uc.c6Desc">Drop a bug URL into chat — your agent reproduces the click path, captures failed requests, and leaves the live page open for your review.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Topology Section: Run It Anywhere -->
+    <section class="section-block reveal" id="topology">
+      <div class="site-container">
+        <div class="section-head-split">
+          <span class="section-eyebrow" data-i18n="topo.eyebrow">Run Anywhere</span>
+          <h2 class="text-heading" data-i18n="topo.title">On your laptop, or on a remote devbox.</h2>
+          <p class="text-lede" data-i18n="topo.lede">
+            Your daily Chrome stays untouched while agents share an authenticated headless Chromium.
+          </p>
+        </div>
+
+        <div class="architecture-diagram">
+          <div class="arch-flow">
+            <div class="arch-node">
+              <div class="arch-node-label" data-i18n="topo.node1Label">Your Chrome</div>
+              <div class="arch-node-title" data-i18n="topo.node1Title">MV3 Bridge + Console</div>
+              <div class="arch-node-desc" data-i18n="topo.node1Desc">Silent session sync with local domain exclusions.</div>
+            </div>
+            <div class="arch-arrow">
+              <span data-i18n="topo.arrow1">Delta Sync</span>
+              <span style="font-size:15px">⇄</span>
+              <span style="color:var(--muted)" data-i18n="topo.arrow1Sub">Live Stream</span>
+            </div>
+            <div class="arch-node center">
+              <div class="arch-node-label" data-i18n="topo.node2Label">Ditto (:3217)</div>
+              <div class="arch-node-title" data-i18n="topo.node2Title">Shadow Chromium</div>
+              <div class="arch-node-desc" data-i18n="topo.node2Desc">Isolated profile, anti-throttling, persistent tabs.</div>
+            </div>
+            <div class="arch-arrow">
+              <span>127.0.0.1</span>
+              <span style="font-size:15px">⇄</span>
+              <span style="color:var(--muted)">--tab &lt;id&gt;</span>
+            </div>
+            <div class="arch-node">
+              <div class="arch-node-label" data-i18n="topo.node3Label">Coding Agents</div>
+              <div class="arch-node-title" data-i18n="topo.node3Title">Claude · Codex · OpenCode</div>
+              <div class="arch-node-desc" data-i18n="topo.node3Desc">Concurrent isolated tabs via CLI or MCP.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="topology-grid">
+          <article class="topo-card">
+            <div>
+              <span class="topo-tag"><span class="agent-dot codex"></span><span data-i18n="topo.localTag">Local · macOS &amp; Linux</span></span>
+              <h3 data-i18n="topo.localTitle">Background browser on your laptop</h3>
+              <p data-i18n="topo.localDesc">
+                Runs a dedicated headless Chromium in the background, completely isolated from your active Chrome window.
+              </p>
+              <ul class="topo-points">
+                <li data-i18n="topo.localPt1">Hits localhost:3000 dev servers directly</li>
+                <li data-i18n="topo.localPt2">Zero focus stealing or yellow debugger bars</li>
+                <li data-i18n="topo.localPt3">Loopback 127.0.0.1 only by default</li>
+              </ul>
+            </div>
+            <div class="step-code">127.0.0.1:3217  ·  macOS &amp; Linux  ·  Isolated Profile</div>
+          </article>
+
+          <article class="topo-card">
+            <div>
+              <span class="topo-tag"><span class="agent-dot opencode"></span><span data-i18n="topo.remoteTag">Remote · Linux Devbox</span></span>
+              <h3 data-i18n="topo.remoteTitle">Logged-in browser over SSH</h3>
+              <p data-i18n="topo.remoteDesc">
+                No X11 or VNC lag. Pair once from your laptop and close the lid — remote agents stay logged in overnight.
+              </p>
+              <ul class="topo-points">
+                <li data-i18n="topo.remotePt1">Keeps sessions alive while your laptop sleeps</li>
+                <li data-i18n="topo.remotePt2">Unified token for 1-click viewer login</li>
+                <li data-i18n="topo.remotePt3">Works across modern &amp; legacy Linux servers</li>
+              </ul>
+            </div>
+            <div class="step-code">&lt;devbox-ip&gt;:3217  ·  Headless Linux  ·  Persistent Sessions</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Feature Split Inspector -->
+    <section class="section-block reveal" id="features">
+      <div class="site-container">
+        <div class="section-head-split">
+          <span class="section-eyebrow" data-i18n="feat.eyebrow">Features</span>
+          <h2 class="text-heading" data-i18n="feat.title">Agent-first, end to end.</h2>
+          <p class="text-lede" data-i18n="feat.lede">
+            Let five agents browse in parallel. Watch or step in from a single tab.
+          </p>
+        </div>
+
+        <div class="inspector-layout">
+          <div class="inspector-list" role="tablist" aria-label="Ditto Features">
+            <button class="inspector-item" type="button" role="tab" data-feature-idx="0" aria-selected="true">
+              <div class="inspector-item-top">
+                <span class="inspector-item-title" data-i18n="feat.f0Title">Silent Session Bridge</span>
+                <span class="inspector-item-hint" data-i18n="feat.inspectHint">Inspect</span>
+              </div>
+              <p class="inspector-item-desc" data-i18n="feat.f0Desc">Automatic background Cookie &amp; Storage sync with local domain exclusions.</p>
+            </button>
+
+            <button class="inspector-item" type="button" role="tab" data-feature-idx="1" aria-selected="false">
+              <div class="inspector-item-top">
+                <span class="inspector-item-title" data-i18n="feat.f1Title">Multi-Agent Tab Isolation</span>
+                <span class="inspector-item-hint" data-i18n="feat.inspectHint">Inspect</span>
+              </div>
+              <p class="inspector-item-desc" data-i18n="feat.f1Desc">Per-agent --tab leases and color badges so parallel sessions never collide.</p>
+            </button>
+
+            <button class="inspector-item" type="button" role="tab" data-feature-idx="2" aria-selected="false">
+              <div class="inspector-item-top">
+                <span class="inspector-item-title" data-i18n="feat.f2Title">rrweb + Retina 2x Screencast</span>
+                <span class="inspector-item-hint" data-i18n="feat.inspectHint">Inspect</span>
+              </div>
+              <p class="inspector-item-desc" data-i18n="feat.f2Desc">&lt;5 KB/s vector DOM replay with text copy, plus Retina 2x streaming for Canvas &amp; iframes.</p>
+            </button>
+
+            <button class="inspector-item" type="button" role="tab" data-feature-idx="3" aria-selected="false">
+              <div class="inspector-item-top">
+                <span class="inspector-item-title" data-i18n="feat.f3Title">0ms Human Takeover</span>
+                <span class="inspector-item-hint" data-i18n="feat.inspectHint">Inspect</span>
+              </div>
+              <p class="inspector-item-desc" data-i18n="feat.f3Desc">Step in for 2FA or CAPTCHAs in one click, then hand right back to the agent.</p>
+            </button>
+
+            <button class="inspector-item" type="button" role="tab" data-feature-idx="4" aria-selected="false">
+              <div class="inspector-item-top">
+                <span class="inspector-item-title" data-i18n="feat.f4Title">Zero-Dependency CLI</span>
+                <span class="inspector-item-hint" data-i18n="feat.inspectHint">Inspect</span>
+              </div>
+              <p class="inspector-item-desc" data-i18n="feat.f4Desc">Compact @e1 element refs piercing Shadow DOM and same-origin iframes.</p>
+            </button>
+
+            <button class="inspector-item" type="button" role="tab" data-feature-idx="5" aria-selected="false">
+              <div class="inspector-item-top">
+                <span class="inspector-item-title" data-i18n="feat.f5Title">Built-in DevTools &amp; Network</span>
+                <span class="inspector-item-hint" data-i18n="feat.inspectHint">Inspect</span>
+              </div>
+              <p class="inspector-item-desc" data-i18n="feat.f5Desc">Inspect console errors, failed requests, and evaluate JS from Web or CLI.</p>
+            </button>
+          </div>
+
+          <div id="feature-inspector-pane" class="inspector-preview" aria-live="polite">
+            <div class="feature-visual-box">
+              <div class="feature-visual-bar">
+                <span>MV3 EXTENSION · SILENT SYNC</span>
+                <span style="color:var(--green-text)">SHA-256 DELTA</span>
+              </div>
+              <div class="feature-visual-content">
+                <div class="ext-popup-mock">
+                  <div class="ext-popup-top">
+                    <span>ditto</span>
+                    <span class="status-pill">Connected</span>
+                    <span style="margin-left:auto;font-size:11px;color:var(--muted)">Console ↗</span>
+                  </div>
+                  <div class="ext-popup-body">
+                    <div class="ext-endpoint-row">
+                      <span class="agent-dot codex"></span>
+                      <span style="flex:1">http://127.0.0.1:3217</span>
+                      <span style="color:var(--muted)">Switch</span>
+                    </div>
+                    <div class="ext-exclude-box">
+                      <div style="display:flex;justify-content:space-between;color:var(--fg-soft)">
+                        <span>▾ Excluded Sites</span>
+                        <span class="agent-chip">2</span>
+                      </div>
+                      <div class="ext-exclude-textarea">*.bank.com<br>alipay.com</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Step Quick Start -->
+    <section class="section-block reveal" id="install">
+      <div class="site-container">
+        <div class="section-head-split">
+          <span class="section-eyebrow" data-i18n="steps.eyebrow">Quick Start</span>
+          <h2 class="text-heading" data-i18n="steps.title">Up and running in a minute.</h2>
+          <p class="text-lede" data-i18n="steps.lede">
+            Zero build step. No cloud account.
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num">01</span>
+            <h3 data-i18n="steps.s1Title">Ask your agent to install</h3>
+            <p data-i18n="steps.s1Desc">
+              Send the install prompt to your local or remote coding agent — it starts the service, links the CLI &amp; Skill, and replies with your URL.
+            </p>
+            <div class="step-code step-code-action">
+              <span>INSTALL.md · Claude / Codex / OpenCode</span>
+              <button class="copy-cmd-btn" data-copy-prompt type="button">
+                <span data-copy-label data-i18n="installBox.copy">Copy Prompt</span>
+              </button>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">02</span>
+            <h3 data-i18n="steps.s2Title">Load Chrome extension</h3>
+            <p data-i18n="steps.s2Desc">
+              Enable Developer Mode in <code>chrome://extensions/</code> and load the unpacked <code>extension/</code> folder.
+            </p>
+            <div class="step-code">chrome://extensions/ → Load unpacked → ditto/extension</div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">03</span>
+            <h3 data-i18n="steps.s3Title">Paste URL &amp; connect</h3>
+            <p data-i18n="steps.s3Desc">
+              Paste the URL returned by your agent into the popup and click <strong>Connect</strong>. Open <strong>Console ↗</strong> anytime.
+            </p>
+            <div class="step-code">http://127.0.0.1:3217  (or &lt;devbox-ip&gt;:3217)</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Philosophy & Security by Design -->
+    <section class="section-block reveal" id="philosophy">
+      <div class="site-container">
+        <div class="section-head-split">
+          <span class="section-eyebrow" data-i18n="phil.eyebrow">Philosophy</span>
+          <h2 class="text-heading" data-i18n="phil.title">Private and auditable.</h2>
+          <p class="text-lede" data-i18n="phil.lede">
+            Session data belongs on your machine — nowhere else.
+          </p>
+        </div>
+
+        <div class="philosophy-grid">
+          <div class="phil-cell">
+            <h3 class="phil-title"><span class="phil-dot"></span><span data-i18n="phil.p1Title">Self-Hosted</span></h3>
+            <p class="phil-desc" data-i18n="phil.p1Desc">Direct sync to 127.0.0.1 or your own devbox. Zero cloud relay, zero telemetry.</p>
+          </div>
+          <div class="phil-cell">
+            <h3 class="phil-title"><span class="phil-dot"></span><span data-i18n="phil.p2Title">Local Blacklist</span></h3>
+            <p class="phil-desc" data-i18n="phil.p2Desc">Excluded domains and subdomains are stripped inside Chrome before upload.</p>
+          </div>
+          <div class="phil-cell">
+            <h3 class="phil-title"><span class="phil-dot"></span><span data-i18n="phil.p3Title">Inert Sandbox</span></h3>
+            <p class="phil-desc" data-i18n="phil.p3Desc">Replay runs without allow-scripts, with password masking and strict CSP.</p>
+          </div>
+          <div class="phil-cell">
+            <h3 class="phil-title"><span class="phil-dot"></span><span data-i18n="phil.p4Title">Loopback Guarded</span></h3>
+            <p class="phil-desc" data-i18n="phil.p4Desc">Agent APIs default to 127.0.0.1 only, with unified token auth for remote hosts.</p>
+          </div>
+          <div class="phil-cell">
+            <h3 class="phil-title"><span class="phil-dot"></span><span data-i18n="phil.p5Title">Zero Build Step</span></h3>
+            <p class="phil-desc" data-i18n="phil.p5Desc">Plain Node.js 22 and browser ES modules. Read every line that runs.</p>
+          </div>
+          <div class="phil-cell">
+            <h3 class="phil-title"><span class="phil-dot"></span><span data-i18n="phil.p6Title">Agent-Agnostic</span></h3>
+            <p class="phil-desc" data-i18n="phil.p6Desc">MIT licensed. Switch agents anytime without losing tabs or sessions.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ Section -->
+    <section class="section-block reveal" id="faq">
+      <div class="site-container faq-layout">
+        <div class="faq-aside">
+          <span class="section-eyebrow">FAQ</span>
+          <h2 class="text-heading" data-i18n="faq.title">FAQ</h2>
+          <p data-i18n="faq.subtitle">Common questions on local setup, privacy, and multi-agent usage.</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary class="faq-question">
+              <span data-i18n="faq.q1">Why not attach an MCP plugin directly to my daily Chrome?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer" data-i18n-html="faq.a1">
+              It steals OS window focus while you code, flashes yellow debugger banners (kicking out your open DevTools), and collides in the active tab when multiple agents run at once.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span data-i18n="faq.q2">Can I use Ditto both on my local laptop and on a remote server?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer" data-i18n-html="faq.a2">
+              Yes. Send the same install prompt to an agent on your Mac/Linux laptop (<code>127.0.0.1:3217</code>) or on a remote SSH devbox (<code>&lt;devbox-ip&gt;:3217</code>), and click <strong>Switch</strong> in the Chrome extension anytime to point at either environment.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span data-i18n="faq.q3">Can multiple coding agents operate Ditto at the same time?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer" data-i18n-html="faq.a3">
+              Yes. Each agent gets its own isolated <code>--tab</code> lease and color badge — parallel Claude Code, Codex, and OpenCode sessions can browse simultaneously while you monitor all of them on the <strong>Overview Wall</strong>.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span data-i18n="faq.q4">How do I exclude banking or personal sites from syncing?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer" data-i18n-html="faq.a4">
+              Expand <strong>Excluded Sites</strong> in the extension popup and add patterns like <code>alipay.com</code> or <code>*.bank.com</code>. Matching domains and subdomains are filtered locally inside Chrome.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span data-i18n="faq.q5">When should I switch from DOM mode to Direct Screencast?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer" data-i18n-html="faq.a5">
+              Keep default <strong>rrweb DOM</strong> (&lt;5 KB/s, crisp selectable text) for everyday browsing. Flip to <strong>Direct Screencast (Retina 2x)</strong> for cross-origin SSO iframes, Canvas/WebGL, or slider CAPTCHAs.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span data-i18n="faq.q6">Do tabs and sessions survive restarts or laptop sleep?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer" data-i18n-html="faq.a6">
+              Yes. Open tabs are persisted in <code>tabs.json</code> and restored on restart; remote devboxes retain synced sessions even after your laptop closes.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Closing Monumental CTA -->
+    <section class="closing-cta reveal">
+      <div class="site-container closing-cta-inner">
+        <h2 class="text-display" data-i18n="closing.title">Give agents their own browser. Keep yours quiet.</h2>
+        <p class="text-lede" data-i18n="closing.lede">
+          Free and open source under MIT. Ready in under a minute.
+        </p>
+        <div class="hero-cta-row">
+          <a class="btn btn-primary btn-lg" href="https://github.com/zonghow/ditto" target="_blank" rel="noopener" data-i18n="closing.primaryCta">Get Ditto on GitHub</a>
+          <a class="btn btn-outline btn-lg" href="https://github.com/zonghow/ditto/blob/main/INSTALL.md" target="_blank" rel="noopener" data-i18n="closing.secondaryCta">Agent INSTALL.md</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="site-container">
+      <div class="footer-grid">
+        <div>
+          <a class="brand-link" href="#top">
+            <svg class="brand-icon ditto-logo" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+              <rect width="256" height="256" rx="58" fill="#0a0b0e"/>
+              <rect class="card-rim" x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2.5"/>
+              <path class="slash-frame" d="M 94.75 55.51 A 8.5 8.5 0 0 1 102.5 50.5 L 137.79 50.5 A 4.5 4.5 0 0 1 141.89 56.85 L 77.25 200.49 A 8.5 8.5 0 0 1 69.5 205.5 L 34.21 205.5 A 4.5 4.5 0 0 1 30.11 199.15 L 94.75 55.51 Z" stroke="#ffffff" stroke-width="13" stroke-linejoin="round"/>
+              <path class="slash-frame" d="M 178.75 55.51 A 8.5 8.5 0 0 1 186.5 50.5 L 221.79 50.5 A 4.5 4.5 0 0 1 225.89 56.85 L 161.25 200.49 A 8.5 8.5 0 0 1 153.5 205.5 L 118.21 205.5 A 4.5 4.5 0 0 1 114.11 199.15 L 178.75 55.51 Z" stroke="#ffffff" stroke-width="13" stroke-linejoin="round"/>
+              <path class="slash-ghost-2" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#6b95ff" fill-opacity="0.38"/>
+              <path class="slash-ghost-1" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#ffffff" fill-opacity="0.44"/>
+              <path class="slash-slider" d="M 88.82 52.84 A 15 15 0 0 1 102.5 44 L 137.79 44 A 11 11 0 0 1 147.82 59.51 L 83.18 203.16 A 15 15 0 0 1 69.5 212 L 34.21 212 A 11 11 0 0 1 24.18 196.49 L 88.82 52.84 Z" fill="#ffffff"/>
+            </svg>
+            <span>ditto</span>
+          </a>
+          <p class="footer-brand-desc" data-i18n="footer.desc">
+            The shadow browser for coding agents. Open source under MIT.
+          </p>
+        </div>
+
+        <div class="footer-col">
+          <h4 data-i18n="footer.colProduct">Product</h4>
+          <ul>
+            <li><a href="#compare" data-i18n="nav.compare">Compare</a></li>
+            <li><a href="#scenarios" data-i18n="nav.scenarios">Use Cases</a></li>
+            <li><a href="#topology" data-i18n="nav.topology">Deploy</a></li>
+            <li><a href="#features" data-i18n="nav.features">Features</a></li>
+            <li><a href="#faq" data-i18n="nav.faq">FAQ</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4 data-i18n="footer.colDocs">Docs</h4>
+          <ul>
+            <li><a href="https://github.com/zonghow/ditto/blob/main/INSTALL.md" target="_blank" rel="noopener">INSTALL.md</a></li>
+            <li><a href="https://github.com/zonghow/ditto/blob/main/skills/ditto/SKILL.md" target="_blank" rel="noopener">SKILL.md</a></li>
+            <li><a href="https://github.com/zonghow/ditto/blob/main/docs/deployment.md" target="_blank" rel="noopener" data-i18n="footer.deployGuide">Deployment</a></li>
+            <li><a href="https://github.com/zonghow/ditto/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4 data-i18n="footer.colCommunity">Open Source</h4>
+          <ul>
+            <li><a href="https://github.com/zonghow/ditto" target="_blank" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/zonghow/ditto/issues" target="_blank" rel="noopener" data-i18n="footer.issues">Issues</a></li>
+            <li><a href="https://github.com/zonghow/ditto/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener" data-i18n="footer.contributing">Contributing</a></li>
+            <li><a href="https://github.com/zonghow/ditto/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 Ditto · MIT License</span>
+        <span data-i18n="footer.stack">Node.js 22 ESM · Playwright · rrweb · CDP</span>
+      </div>
+
+      <div class="footer-watermark" aria-hidden="true">ditto</div>
+    </div>
+  </footer>
+</body>
+</html>

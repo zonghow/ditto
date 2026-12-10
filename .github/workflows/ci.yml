@@ -29,7 +29,7 @@ jobs:
 
       - name: Syntax check ESM sources
         run: |
-          for f in src/*.js src/routes/*.js public/*.js extension/*.js scripts/*.js; do
+          for f in src/*.js src/routes/*.js public/*.js extension/*.js scripts/*.js site/*.js; do
             node --check "$f"
           done
 

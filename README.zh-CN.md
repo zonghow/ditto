@@ -185,6 +185,7 @@ Ditto/
 ├── skills/ditto/         # 开箱即用的 Coding Agent SKILL.md
 ├── deploy/               # 旧版 Docker 18 兼容 Dockerfile、安装脚本与 seccomp 配置
 ├── docs/                 # 部署运维文档与视觉资源
+├── site/                 # 零构建静态官网（GitHub Pages 部署）
 └── test/                 # 单元测试 + 真实 Chromium / 附着模式 / MV3 扩展端到端集成测试
 ```
 
