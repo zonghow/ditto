@@ -105,13 +105,30 @@ function loadConfigFile(filePath) {
   }
 }
 
+export function canonicalHttpsExportUrl(url) {
+  if (typeof url !== 'string' || !URL.canParse(url)) return null;
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+    url.includes('?') || url.includes('#')) {
+    return null;
+  }
+  // Accept both exact canonical href ("https://host/path", "https://host/") and bare origin ("https://host").
+  if (parsed.href !== url && parsed.origin !== url) return null;
+  return parsed.href;
+}
+
 function cookieExportUrls(value = []) {
-  if (Array.isArray(value) && value.every(url => {
-    if (typeof url !== 'string' || !URL.canParse(url)) return false;
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password &&
-      !url.includes('?') && !url.includes('#') && parsed.href === url;
-  })) return new Set(value);
+  if (Array.isArray(value)) {
+    const normalized = [];
+    for (const item of value) {
+      const canonical = canonicalHttpsExportUrl(item);
+      if (!canonical) {
+        throw new Error('cookieExportUrls must contain canonical HTTPS URLs without credentials, queries or fragments.');
+      }
+      normalized.push(canonical);
+    }
+    return new Set(normalized);
+  }
   throw new Error('cookieExportUrls must contain canonical HTTPS URLs without credentials, queries or fragments.');
 }
 

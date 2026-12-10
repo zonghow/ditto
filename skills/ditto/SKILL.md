@@ -11,8 +11,6 @@ description: 操作本机或远程开发机上的 Ditto 独立影子浏览器（
 
 ## 核心工作流（多会话并发安全规范）
 
-本地开发工具可在显式配置 URL 白名单后使用 `ditto cookies <HTTPS URL>`。命令输出包含凭据，只传给需要验证并使用它的本地程序。配置和容器用法见 [部署指南](../../docs/deployment.md#6-local-cookie-access)。
-
 为保证多个 Codex / Claude 会话同时运行互不串台、互不抢焦点，**请始终遵循「一人一 Tab，全程带 `--tab`」**：
 
 ```bash
@@ -70,3 +68,7 @@ ditto screenshot [path] [--full-page] --tab <id>         # 保存 PNG 截图（�
 2. **遇到图形验证码 / 滑块 / 扫码登录 / 二次验证（2FA）时**：
    - **严禁自行破解或绕过验证码**。
    - 直接告知用户打开观测控制台（本机 `http://127.0.0.1:3217` / 远程 `http://<开发机IP>:3217`，或点浏览器插件右上角「观测页 ↗」），切换到你的标签页即可**直接点击与输入**（观测页默认始终可交互；如遇到跨域登录 iframe、Canvas 验证码或滑块拖拽，可点击标签栏最右侧的设置齿轮打开抽屉，开启全局「画面直连」开关直接操作）。用户完成后会话持久保存在 Chromium Profile 中，你直接继续后续操作即可。
+
+## 可选高级能力：同机白名单 Cookie 导出（默认关闭）
+
+仅当用户已在 `config.json` 中显式配置了 `cookieExportUrls` 白名单，且明确需要让同机本地脚本或反向代理复用指定 HTTPS URL 的 Cookie 时，才可调用 `ditto cookies <HTTPS URL>`（默认关闭，日常网页浏览与调试无需调用此命令；配置与容器用法见 [部署指南](../../docs/deployment.md#6-local-cookie-access)）。

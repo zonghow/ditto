@@ -6,23 +6,42 @@ set -eu
 
 if [ "${1:-}" = cookies ]; then
   shift
+  DITTO_SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  export DITTO_SCRIPT_DIR
   exec node - "$@" <<'JS'
-const { lstatSync } = require('node:fs');
+const { existsSync, lstatSync } = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
+function resolveDataDir() {
+  if (process.env.DITTO_DATA_DIR) return process.env.DITTO_DATA_DIR;
+  const standard = path.join(os.homedir(), '.local/share/ditto');
+  if (existsSync(path.join(standard, 'cookie-export.sock'))) return standard;
+  if (process.env.DITTO_SCRIPT_DIR) {
+    const repoLocal = path.join(path.dirname(process.env.DITTO_SCRIPT_DIR), '.local');
+    if (existsSync(path.join(repoLocal, 'cookie-export.sock'))) return repoLocal;
+  }
+  return standard;
+}
+
 async function main() {
-  const [url, ...extra] = process.argv.slice(2);
-  if (url === '--help' && !extra.length) {
+  const [rawUrl, ...extra] = process.argv.slice(2);
+  if (rawUrl === '--help' && !extra.length) {
     console.log('Usage: ditto cookies <HTTPS URL>');
     return;
   }
-  if (!url || extra.length || !URL.canParse(url) || new URL(url).protocol !== 'https:') {
+  if (!rawUrl || extra.length || !URL.canParse(rawUrl)) {
     throw new Error('Usage: ditto cookies <HTTPS URL>');
   }
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+    rawUrl.includes('?') || rawUrl.includes('#') || (parsed.href !== rawUrl && parsed.origin !== rawUrl)) {
+    throw new Error('Usage: ditto cookies <HTTPS URL>');
+  }
+  const url = parsed.href;
 
-  const directory = process.env.DITTO_DATA_DIR || path.join(os.homedir(), '.local/share/ditto');
+  const directory = resolveDataDir();
   const socketPath = path.join(directory, 'cookie-export.sock');
   const uid = process.getuid?.();
   const isPrivate = stat => stat.uid === uid && (stat.mode & 0o077) === 0;

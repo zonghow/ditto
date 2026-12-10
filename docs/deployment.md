@@ -136,10 +136,10 @@ docker exec ditto-browser /app/scripts/docker-entrypoint.sh ditto cookies https:
 
 Keep the data directory private to the service user. The CLI connects to
 `cookie-export.sock` in the Ditto data directory. The socket uses mode
-`0600`, and the HTTP/WebSocket server has no cookie export route. Consumers
-should keep values in memory and out of command arguments or logs. After an
-abrupt service exit, remove any stale socket before restarting once the old
-service has stopped.
+`0600`, and the HTTP/WebSocket server has no cookie export route. Stale
+sockets left behind by an abrupt process exit are automatically cleaned up on
+the next startup once the previous process is no longer listening. Consumers
+should keep values in memory and out of command arguments or logs.
 
 ## 7. Environment Variables Reference
 

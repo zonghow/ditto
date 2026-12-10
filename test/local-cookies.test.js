@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, lstat, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import { configuration } from '../src/config.js';
 import { startLocalCookies } from '../src/local-cookies.js';
 
 const url = 'https://app.example.test/api/user';
+const bareOrigin = 'https://app.example.test';
 const cli = fileURLToPath(new URL('../scripts/ditto', import.meta.url));
 const run = promisify(execFile);
 
@@ -41,11 +42,19 @@ function requestCookies(socketPath, target, headers = {}) {
   });
 }
 
-test('local access is disabled by default and allows only canonical HTTPS URLs', async () => {
+test('local access is disabled by default and allows canonical or bare-origin HTTPS URLs', async () => {
   const { cookieExportUrls: urls } = configuration({ configFile: null });
   assert.equal(await startLocalCookies({ urls }), null);
+
+  const normalized = configuration({
+    configFile: null,
+    cookieExportUrls: [bareOrigin, url],
+  }).cookieExportUrls;
+  assert.deepEqual([...normalized], [`${bareOrigin}/`, url]);
+
   for (const invalid of [
-    'https://app.example.test',
+    'https://app.example.test:443/api/user',
+    'https://app.example.test/api/../user',
     'http://app.example.test/api/user',
     'https://admin:secret@app.example.test/api/user',
     `${url}?`,
@@ -75,7 +84,9 @@ test('the private socket returns scoped, non-partitioned cookies including HttpO
     },
   };
   const options = {
-    dataDir, urls: new Set([url]), browser,
+    dataDir,
+    urls: configuration({ configFile: null, cookieExportUrls: [url, bareOrigin] }).cookieExportUrls,
+    browser,
     refresh: async (...args) => calls.push(args),
   };
   let socket;
@@ -86,10 +97,28 @@ test('the private socket returns scoped, non-partitioned cookies including HttpO
   await chmod(dataDir, 0o755);
   await assert.rejects(startLocalCookies(options), /private data directory/);
   await chmod(dataDir, 0o700);
+
+  // Refuse to overwrite a regular non-socket file at cookie-export.sock.
+  await writeFile(socketPath, 'not-a-socket', { mode: 0o600 });
+  await assert.rejects(startLocalCookies(options), /non-socket/);
+  await rm(socketPath);
+
+  // Automatically recover when an abandoned dead Unix socket remains from an abrupt exit.
+  await run(process.execPath, [
+    '-e',
+    'const net = require("node:net"); const s = net.createServer(); s.listen(process.argv[1], () => process.exit(0));',
+    socketPath,
+  ]);
+  assert.equal((await lstat(socketPath)).isSocket(), true);
+
   socket = await startLocalCookies(options);
   assert.equal((await lstat(socketPath)).mode & 0o777, 0o600);
+
+  // Refuse to unlink or hijack an actively listening socket.
+  await assert.rejects(startLocalCookies(options), /already in use/);
+
   for (const unlisted of [
-    'https://app.example.test/',
+    'https://app.example.test/other',
     'https://another.example.test/api/user',
     `${url}?extra=1`,
   ]) {
@@ -104,6 +133,8 @@ test('the private socket returns scoped, non-partitioned cookies including HttpO
   const env = { ...process.env, DITTO_DATA_DIR: dataDir };
   const { stdout } = await run(cli, ['cookies', url], { env });
   assert.deepEqual(JSON.parse(stdout), { cookies: [cookie] });
+  const { stdout: bareStdout } = await run(cli, ['cookies', bareOrigin], { env });
+  assert.deepEqual(JSON.parse(bareStdout), { cookies: [cookie] });
   await assert.rejects(
     run(cli, ['cookies', 'https://other.example.test/api/user'], { env }),
     error => error.code === 1 && error.stdout === '',
