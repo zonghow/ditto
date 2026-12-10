@@ -25,6 +25,7 @@ COPY scripts ./scripts
 COPY skills ./skills
 
 RUN mkdir -p /data /logs && chown -R node:node /data /logs && chmod 0755 /app/scripts/docker-entrypoint.sh
+RUN ln -s /app/scripts/ditto /usr/local/bin/ditto
 
 ENV HOME=/data \
     DITTO_DATA_DIR=/data \

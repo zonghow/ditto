@@ -11,6 +11,8 @@ description: 操作本机或远程开发机上的 Ditto 独立影子浏览器（
 
 ## 核心工作流（多会话并发安全规范）
 
+本地开发工具可在显式配置 URL 白名单后使用 `ditto cookies <HTTPS URL>`。命令输出包含凭据，只传给需要验证并使用它的本地程序。配置和容器用法见 [部署指南](../../docs/deployment.md#6-local-cookie-access)。
+
 为保证多个 Codex / Claude 会话同时运行互不串台、互不抢焦点，**请始终遵循「一人一 Tab，全程带 `--tab`」**：
 
 ```bash

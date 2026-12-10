@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { chmod, lstat, mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { configuration } from '../src/config.js';
 import { startLocalCookies } from '../src/local-cookies.js';
 
 const url = 'https://app.example.test/api/user';
+const cli = fileURLToPath(new URL('../scripts/ditto', import.meta.url));
+const run = promisify(execFile);
 
 function requestCookies(socketPath, target, headers = {}) {
   const body = JSON.stringify({ url: target });
@@ -96,6 +101,15 @@ test('the private socket returns scoped, non-partitioned cookies including HttpO
     status: 200, cacheControl: 'no-store', data: { cookies: [cookie] },
   });
   assert.deepEqual(calls, [[url, true, 4000], url]);
+  const env = { ...process.env, DITTO_DATA_DIR: dataDir };
+  const { stdout } = await run(cli, ['cookies', url], { env });
+  assert.deepEqual(JSON.parse(stdout), { cookies: [cookie] });
+  await assert.rejects(
+    run(cli, ['cookies', 'https://other.example.test/api/user'], { env }),
+    error => error.code === 1 && error.stdout === '',
+  );
+  await chmod(socketPath, 0o666);
+  await assert.rejects(run(cli, ['cookies', url], { env }), error => error.code === 1 && error.stdout === '');
   await socket.close();
   socket = null;
   await assert.rejects(lstat(socketPath), { code: 'ENOENT' });
