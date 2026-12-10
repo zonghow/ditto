@@ -105,6 +105,16 @@ function loadConfigFile(filePath) {
   }
 }
 
+function cookieExportUrls(value = []) {
+  if (Array.isArray(value) && value.every(url => {
+    if (typeof url !== 'string' || !URL.canParse(url)) return false;
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password &&
+      !url.includes('?') && !url.includes('#') && parsed.href === url;
+  })) return new Set(value);
+  throw new Error('cookieExportUrls must contain canonical HTTPS URLs without credentials, queries or fragments.');
+}
+
 export async function writeConfig(filePath, data) {
   await writePrivateJson(filePath, data);
 }
@@ -176,5 +186,6 @@ export function configuration(overrides = {}) {
     ...(overrides.authRequired !== undefined ? { authRequired: Boolean(overrides.authRequired) } : { authRequired }),
     ...(overrides.dataDir !== undefined ? { dataDir } : {}),
     ...(overrides.configFile !== undefined ? { configFile } : {}),
+    cookieExportUrls: cookieExportUrls(overrides.cookieExportUrls ?? file.cookieExportUrls),
   };
 }

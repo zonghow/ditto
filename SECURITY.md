@@ -8,6 +8,7 @@ Ditto handles live browser sessions (Cookies, `localStorage`, `sessionStorage`, 
 - **Never expose port `3217` or `9222` to the public internet.** Access to the web console or CDP is functionally equivalent to access to your logged-in Chromium profile.
 - **Loopback-only Agent API**: When running in the default zero-token LAN mode (`DITTO_AUTH=0`), `/api/agent/*` (including `/api/agent/eval`) strictly accepts requests from loopback (`127.0.0.1` / `::1`) only. Set `DITTO_AUTH=1` if you require authenticated remote access.
 - **Loopback-only CDP**: Chromium's remote debugging port (`9222`) always binds to `127.0.0.1` inside the host/container and is not published externally by default.
+- **Opt-in local Cookie access**: The `cookieExportUrls` allowlist enables a Unix socket in the service user's private data directory. It accepts exact HTTPS URLs and returns matching credentials only over that socket. Leave the list empty on deployments where local tools do not need access.
 
 ## Built-in Protections
 

@@ -7,6 +7,7 @@ import { createApplication } from './app.js';
 import { UpstreamSync } from './upstream-sync.js';
 import { createLogger } from './logger.js';
 import { HistoryStore } from './history.js';
+import { startLocalCookies } from './local-cookies.js';
 
 process.umask(0o077);
 const config = configuration();
@@ -48,12 +49,22 @@ if (config.demo && browser.context.pages().every(page => page.url() === 'about:b
   for (const page of browser.context.pages()) if (page.url() === 'about:blank') await page.close();
 }
 const authMode = !config.authRequired ? 'open' : (credentials.unifiedToken ? 'token' : 'enabled');
+const localCookies = await startLocalCookies({
+  dataDir: config.dataDir,
+  urls: config.cookieExportUrls,
+  browser,
+  refresh: application.waitForOriginSync,
+}).catch(() => {
+  logger.log('server', 'Cookie export socket unavailable; check the private data directory and socket path.');
+  return null;
+});
 logger.log('server', `Ditto ready: http://${config.host}:${config.port} (auth: ${authMode}, cdp: 127.0.0.1:${config.cdpPort}, config: ${config.configFileLoaded ? config.configFile : 'none'}, log: ${logger.filePath() || 'stdout-only'})`);
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
   logger.log('server', 'stopping');
+  await localCookies?.close();
   await application.close();
   sync.close?.();
   await browser.stop();

@@ -113,7 +113,27 @@ Existing [CookieCloud](https://github.com/easychen/CookieCloud) users can upload
 
 ---
 
-## 6. Environment Variables Reference
+## 6. Local Cookie Access
+
+Tools running as the Ditto service user on Linux or macOS can use the optional
+Unix socket to obtain cookies for an HTTPS request they need to authenticate.
+Set `cookieExportUrls` in `config.json` to an array of exact HTTPS URLs such as
+`["https://app.example.test/api/user"]`. An empty array disables the socket.
+
+After restart, POST JSON `{"url":"https://app.example.test/api/user"}` to
+`/v1/cookies` on `cookie-export.sock` in the Ditto data directory. The response
+contains a `cookies` array with matching cookie metadata and values, including
+HttpOnly cookies. Partitioned cookies are excluded. Ditto attempts a scoped
+refresh when the Chrome extension is online and reads from its Chromium
+profile. Validate the result against the configured service before using it.
+
+Keep the data directory private to the service user. The socket uses mode
+`0600`, and the HTTP/WebSocket server has no cookie export route. Consumers
+should keep values in memory and out of command arguments or logs. After an
+abrupt service exit, remove any stale socket before restarting once the old
+service has stopped.
+
+## 7. Environment Variables Reference
 
 | Variable | Default | Description |
 | --- | --- | --- |

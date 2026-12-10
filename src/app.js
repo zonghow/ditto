@@ -364,6 +364,7 @@ export function createApplication({ config, credentials, browser, sync, logger, 
   return {
     app,
     server,
+    waitForOriginSync: syncRoutes.waitForOriginSync,
     async close() {
       await wsHub.close();
       await new Promise(resolve => server.close(resolve));
