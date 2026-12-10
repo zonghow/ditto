@@ -138,6 +138,8 @@ ditto status
 
 ## `ditto` CLI Cheat Sheet
 
+Local development tools can use [optional local cookie access](docs/deployment.md#6-local-cookie-access).
+
 Full agent workflow specification: [skills/ditto/SKILL.md](./skills/ditto/SKILL.md).
 
 ```bash

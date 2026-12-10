@@ -138,6 +138,8 @@ ditto status
 
 ## `ditto` CLI 常用命令
 
+本地开发工具可使用[可选的同机 Cookie 命令](docs/deployment.md#6-local-cookie-access)复用浏览器登录态。
+
 完整 Agent 规范见 [skills/ditto/SKILL.md](./skills/ditto/SKILL.md)。
 
 ```bash

@@ -3,5 +3,6 @@
   "viewport": "1920x1080",
   "screencastQuality": "balanced",
   "screencastRetina": false,
-  "demo": false
+  "demo": false,
+  "cookieExportUrls": []
 }

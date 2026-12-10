@@ -2,7 +2,73 @@
 set -eu
 
 # Portable zero-dependency CLI for Ditto Browser Bridge.
-# Uses python3 (preinstalled on Linux/macOS devboxes) or node as fallback.
+# Uses python3 for browser commands and Node.js for local cookie access.
+
+if [ "${1:-}" = cookies ]; then
+  shift
+  exec node - "$@" <<'JS'
+const { lstatSync } = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+
+async function main() {
+  const [url, ...extra] = process.argv.slice(2);
+  if (url === '--help' && !extra.length) {
+    console.log('Usage: ditto cookies <HTTPS URL>');
+    return;
+  }
+  if (!url || extra.length || !URL.canParse(url) || new URL(url).protocol !== 'https:') {
+    throw new Error('Usage: ditto cookies <HTTPS URL>');
+  }
+
+  const directory = process.env.DITTO_DATA_DIR || path.join(os.homedir(), '.local/share/ditto');
+  const socketPath = path.join(directory, 'cookie-export.sock');
+  const uid = process.getuid?.();
+  const isPrivate = stat => stat.uid === uid && (stat.mode & 0o077) === 0;
+  const parent = lstatSync(directory);
+  const socket = lstatSync(socketPath);
+  if (!parent.isDirectory() || !socket.isSocket() || !isPrivate(parent) || !isPrivate(socket)) {
+    throw new Error('Ditto cookie access requires the private service-user socket.');
+  }
+
+  const body = JSON.stringify({ url });
+  const data = await new Promise((resolve, reject) => {
+    const request = http.request({
+      socketPath,
+      method: 'POST',
+      path: '/v1/cookies',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      signal: AbortSignal.timeout(8000),
+    }, async response => {
+      try {
+        if (response.statusCode !== 200) throw new Error('Cookie access rejected.');
+        let bytes = 0;
+        const chunks = [];
+        for await (const chunk of response) {
+          bytes += chunk.length;
+          if (bytes > 1024 * 1024) throw new Error('Cookie response exceeds the size limit.');
+          chunks.push(chunk);
+        }
+        resolve(Buffer.concat(chunks));
+      } catch (error) {
+        response.destroy();
+        reject(error);
+      }
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
+  process.stdout.write(data);
+  process.stdout.write('\n');
+}
+
+main().catch(() => {
+  console.error('Ditto cookie access failed. Check the URL allowlist and run as the service user.');
+  process.exitCode = 1;
+});
+JS
+fi
 
 if command -v python3 >/dev/null 2>&1; then
   DITTO_SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -58,6 +124,7 @@ USAGE = """Usage: ditto <command> [args] [options]
 
 Commands:
   status                                    Check browser, extension connection, and sync status
+  cookies <HTTPS URL>                       Read URL-matching cookies from the enabled local service
   tabs                                      List open browser tabs
   open <url> [--no-wait-sync]               Open URL in a new tab (auto-syncs login state if extension is online)
   goto <url> [--tab <id>]                   Navigate existing tab to URL
