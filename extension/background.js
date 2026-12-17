@@ -1,5 +1,5 @@
 import { AutoSync } from './auto-sync.js';
-import { installViewerSessionCookie, isOriginExcluded, syncEndpoint } from './capture.js';
+import { getExtensionClientId, installViewerSessionCookie, isOriginExcluded, syncEndpoint } from './capture.js';
 
 // MV3 WebSocket heartbeat keeps the worker alive while Chrome is running.
 // Background sync combines:
@@ -11,7 +11,13 @@ const RECONNECT_ALARM = 'ditto-sync-reconnect';
 const TAB_SYNC_DEBOUNCE_MS = 2000;
 const TAB_SYNC_COOLDOWN_MS = 15000;
 
-const engine = new AutoSync({ notify: status => chrome.storage.local.set({ autoSyncStatus: status }).catch(() => {}) });
+const engine = new AutoSync({
+  notify: status => chrome.storage.local.set({ autoSyncStatus: status }).catch(() => {}),
+  onStandby: () => enterStandby(),
+});
+let clientId = null;
+let pendingTakeover = false;
+let lastHumanResumeAt = 0;
 let socket = null;
 let endpoint = null;
 let token = null;
@@ -25,8 +31,22 @@ const pendingTabOrigins = new Set();
 const recentTabSyncAt = new Map();
 let tabSyncTimer = null;
 
+function enterStandby() {
+  clearInterval(heartbeat);
+  clearTimeout(retry);
+  clearTimeout(tabSyncTimer);
+  tabSyncTimer = null;
+  pendingTabOrigins.clear();
+  const old = socket;
+  socket = null;
+  old?.close();
+  syncedOnThisConnection = false;
+  engine.resetDelta();
+  engine.setStandby(true);
+}
+
 function scheduleTabOriginSync(rawUrl, { force = false } = {}) {
-  if (!engine.enabled || !engine.settings?.endpoint || !rawUrl) return;
+  if (!engine.enabled || engine.standby || !engine.settings?.endpoint || !rawUrl) return;
   let parsed;
   try { parsed = new URL(rawUrl); } catch { return; }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return;
@@ -120,9 +140,10 @@ async function searchLocalHistory(query, limit) {
 
 function connect() {
   if (!engine.enabled || !engine.settings?.endpoint) { disconnect(); return; }
+  if (engine.standby && !pendingTakeover) return;
   const next = syncEndpoint(engine.settings);
   const nextToken = engine.settings.syncToken || '';
-  if (socket && endpoint === next && token === nextToken) return;
+  if (socket && endpoint === next && token === nextToken && !pendingTakeover) return;
   disconnect();
   endpoint = next;
   token = nextToken;
@@ -132,8 +153,14 @@ function connect() {
   engine.setConnection('connecting');
   ws.addEventListener('open', () => {
     if (socket !== ws) return;
+    const takeover = pendingTakeover;
+    pendingTakeover = false;
     // Private token (when enabled) is in the first frame, not URLs/browser history or logs.
-    ws.send(JSON.stringify(token ? { type: 'authenticate', token } : { type: 'authenticate' }));
+    const authFrame = { type: 'authenticate' };
+    if (token) authFrame.token = token;
+    if (clientId) authFrame.clientId = clientId;
+    if (takeover) authFrame.takeover = true;
+    ws.send(JSON.stringify(authFrame));
     lastMessage = Date.now();
     heartbeat = setInterval(() => {
       if (socket !== ws) return;
@@ -146,11 +173,14 @@ function connect() {
     lastMessage = Date.now();
     try {
       const message = JSON.parse(event.data);
-      if (message.type === 'sync-requests') {
+      if (message.type === 'sync-standby') {
+        enterStandby();
+      } else if (message.type === 'sync-requests') {
         if (typeof message.viewerSession === 'string' && message.viewerSession && endpoint) {
           installViewerSessionCookie(endpoint, message.viewerSession).catch(() => {});
         }
         engine.lastError = null;
+        engine.setStandby(false);
         engine.setConnection('online');
         engine.accept(message);
         if (!syncedOnThisConnection) {
@@ -173,6 +203,10 @@ function connect() {
     syncedOnThisConnection = false;
     clearInterval(heartbeat);
     engine.resetDelta();
+    if (event?.code === 4009 || engine.standby) {
+      enterStandby();
+      return;
+    }
     const authRejected = event?.code === 1008;
     if (authRejected) engine.lastError = 'Token 无效或已变更，请点击「切换」重新输入 Token。';
     engine.setConnection('offline');
@@ -183,9 +217,14 @@ function connect() {
 
 function reload() {
   const operation = loading.then(async () => {
+    if (!clientId) {
+      clientId = await getExtensionClientId(chrome);
+      engine.clientId = clientId;
+    }
     const saved = await chrome.storage.local.get(['settings', 'origins', 'excludedDomains']);
     try {
       engine.configure(saved);
+      if (engine.standby && !pendingTakeover) return;
       connect();
       engine.automatic();
     } catch { engine.configure({}); disconnect(); }
@@ -211,19 +250,49 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
 });
 chrome.tabs?.onRemoved?.addListener(tabId => { newTabIds.delete(tabId); });
 
+chrome.tabs?.onActivated?.addListener(async activeInfo => {
+  if (!engine.standby || !engine.settings) return;
+  if (Date.now() - lastHumanResumeAt < 15000) return;
+  try {
+    if (chrome.windows?.get && activeInfo?.windowId !== undefined) {
+      const win = await chrome.windows.get(activeInfo.windowId);
+      if (!win?.focused) return;
+    }
+    lastHumanResumeAt = Date.now();
+    pendingTakeover = true;
+    engine.setStandby(false);
+    engine.resetDelta();
+    reload();
+  } catch { /* ignore */ }
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (['settings', 'origins', 'excludedDomains'].some(name => name in changes)) {
+    if ('settings' in changes) {
+      pendingTakeover = true;
+      engine.setStandby(false);
+    }
     reload().then(() => {
-      if ('excludedDomains' in changes && engine.enabled) engine.fullSync();
+      if ('excludedDomains' in changes && engine.enabled && !engine.standby) engine.fullSync();
     });
   }
 });
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (message?.type === 'sync-now') {
-    reload().then(() => engine.manual()).then(pending => reply({ ok: true, pending }),
+    pendingTakeover = true;
+    engine.setStandby(false);
+    reload().then(() => engine.fullSync({ force: true, takeover: true })).then(pending => reply({ ok: true, pending }),
       () => reply({ ok: false, error: '刷新未完成，请检查服务连接后重试。' }));
+    return true;
+  }
+  if (message?.type === 'takeover-sync') {
+    pendingTakeover = true;
+    engine.setStandby(false);
+    engine.resetDelta();
+    reload().then(() => reply({ ok: true, status: engine.status() }),
+      () => reply({ ok: false, error: '接管失败，请检查服务连接。' }));
     return true;
   }
   if (message?.type === 'sync-status') {
@@ -233,10 +302,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   return false;
 });
 chrome.alarms.onAlarm.addListener(alarm => {
+  if (engine.standby) return;
   if (alarm.name === RECONNECT_ALARM) {
     reload();
   } else if (alarm.name === FULL_SYNC_ALARM) {
-    reload().then(() => engine.fullSync());
+    reload().then(() => { if (!engine.standby) engine.fullSync(); });
   }
 });
 
@@ -252,7 +322,7 @@ function refreshActionIcon() {
 }
 
 chrome.runtime.onStartup.addListener(() => { refreshActionIcon(); reload(); });
-chrome.runtime.onInstalled.addListener(() => { refreshActionIcon(); reload(); });
+chrome.runtime.onInstalled.addListener(() => { pendingTakeover = true; refreshActionIcon(); reload(); });
 chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 1 });
 chrome.alarms.create(FULL_SYNC_ALARM, { periodInMinutes: 5 });
 refreshActionIcon();

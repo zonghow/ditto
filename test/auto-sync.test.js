@@ -146,3 +146,44 @@ test('excludedDomains blocks fullSync, syncTabOrigins, and on-demand automatic c
   assert.deepEqual(uploads[1].body.snapshot.origins.map(o => o.origin), ['https://example.com:8443']);
   assert.equal(engine.completed.has('req-blocked'), true);
 });
+
+test('standby response pauses background fullSync, tab sync, and demand sync until explicit takeover', async () => {
+  const { engine, uploads } = harness();
+  engine.clientId = 'ext-browser-a';
+  let standbyNotified = 0;
+  engine.onStandby = () => { standbyNotified++; };
+
+  // Server responds standby: true -> engine enters standby without setting an error
+  const origFetcher = engine.fetcher;
+  engine.fetcher = async () => ({
+    ok: true,
+    json: async () => ({ ok: true, standby: true, pending: { id: 'standby-ignored', cookieCount: 0, storageCount: 0, origins: [] } }),
+  });
+  await engine.fullSync();
+  assert.equal(engine.standby, true);
+  assert.equal(engine.status().connection, 'standby');
+  assert.equal(engine.lastError, null);
+  assert.equal(standbyNotified, 1);
+
+  // While in standby, periodic fullSync, syncTabOrigins, and automatic demand sync do zero uploads
+  let attempted = 0;
+  engine.fetcher = async (...args) => { attempted++; return origFetcher(...args); };
+  await engine.fullSync();
+  await engine.syncTabOrigins(['https://example.com:8443']);
+  engine.accept({ requests: [{ id: 'r1', origin: 'https://example.com:8443', status: 'waiting' }], pending: null });
+  await engine.automatic();
+  assert.equal(attempted, 0);
+
+  // Explicit takeover upload sends X-Ditto-Takeover header and resumes active state
+  let sentHeaders = null;
+  engine.fetcher = async (url, options) => {
+    sentHeaders = options.headers;
+    return origFetcher(url, options);
+  };
+  engine.setStandby(false);
+  await engine.fullSync({ takeover: true });
+  assert.equal(sentHeaders['X-Ditto-Client'], 'ext-browser-a');
+  assert.equal(sentHeaders['X-Ditto-Takeover'], '1');
+  assert.equal(uploads.length, 1);
+  assert.equal(engine.standby, false);
+});

@@ -18,10 +18,18 @@ function result(message) {
   toastTimer = setTimeout(() => { $('result').hidden = true; }, 6000);
 }
 
-function paired() {
-  $('paired').textContent = settings ? `已配对 ${settings.endpoint}` : '未配对';
+function paired(isStandby = false) {
+  if (!settings) {
+    $('paired').textContent = '未配对';
+  } else if (isStandby) {
+    $('paired').textContent = `其他浏览器使用中 · ${settings.endpoint}`;
+  } else {
+    $('paired').textContent = `已配对 ${settings.endpoint}`;
+  }
   $('pairing-section').hidden = Boolean(settings);
   $('connected-bar').hidden = !settings;
+  if ($('connected-bar')) $('connected-bar').dataset.standby = isStandby ? '1' : '0';
+  if ($('takeover')) $('takeover').hidden = !isStandby;
 }
 
 function renderExcluded(list = excludedDomains) {
@@ -44,10 +52,15 @@ renderExcluded(saved.excludedDomains);
 
 function showStatus(status = saved.autoSyncStatus) {
   const pill = $('automatic-status');
-  const labels = { offline: '未连接', connecting: '连接中', online: '已连接' };
+  const labels = { offline: '未连接', connecting: '连接中', online: '已连接', standby: '待机' };
+  const isStandby = Boolean(settings && (status?.standby || status?.connection === 'standby'));
+  paired(isStandby);
   if (!settings && !status?.paired) {
     pill.textContent = '未配对';
     pill.dataset.state = 'idle';
+  } else if (isStandby) {
+    pill.textContent = '待机';
+    pill.dataset.state = 'standby';
   } else {
     pill.textContent = labels[status?.connection] || '连接中';
     pill.dataset.state = status?.connection === 'online' ? 'online' : 'idle';
@@ -55,7 +68,7 @@ function showStatus(status = saved.autoSyncStatus) {
 
   const errBox = $('sync-error');
   if (errBox) {
-    const hasErr = Boolean(settings && status?.error);
+    const hasErr = Boolean(settings && !isStandby && status?.error);
     errBox.hidden = !hasErr;
     errBox.textContent = hasErr ? status.error : '';
   }
@@ -135,6 +148,20 @@ $('viewer').addEventListener('click', async () => {
   }
   chrome.tabs.create({ url: settings.endpoint });
 });
+$('takeover')?.addEventListener('click', async () => {
+  if (!settings?.endpoint) return;
+  $('takeover').disabled = true;
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: 'takeover-sync' });
+    showStatus(resp?.status || { paired: true, connection: 'connecting', standby: false });
+    result('已切回当前浏览器');
+  } catch {
+    result('接管未完成，请重试');
+  } finally {
+    $('takeover').disabled = false;
+  }
+});
+
 $('forget').addEventListener('click', async () => {
   const previous = settings?.endpoint || '';
   if (previous) await clearViewerSessionCookie(previous).catch(() => {});

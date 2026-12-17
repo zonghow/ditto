@@ -60,11 +60,15 @@ export class AutoSync {
   hasBaseline = false;
   lastError = null;
   excludedDomains = [];
+  clientId = null;
+  standby = false;
 
-  constructor({ api = chrome, fetcher = fetch, notify = () => {} } = {}) {
+  constructor({ api = chrome, fetcher = fetch, notify = () => {}, clientId = null, onStandby = null } = {}) {
     this.api = api;
     this.fetcher = fetcher;
     this.notify = notify;
+    this.clientId = clientId;
+    this.onStandby = onStandby;
   }
 
   resetDelta() {
@@ -86,6 +90,7 @@ export class AutoSync {
       this.completed.clear();
       this.requests = [];
       this.pending = null;
+      this.standby = false;
       this.resetDelta();
       this.lastFullSyncAt = null;
     } else if (excludedChanged) {
@@ -122,7 +127,8 @@ export class AutoSync {
     return {
       enabled: Boolean(this.enabled),
       paired: Boolean(this.settings),
-      connection: this.connection,
+      connection: this.standby ? 'standby' : this.connection,
+      standby: Boolean(this.standby),
       uploading: Boolean(this.uploading),
       lastUpload: this.lastUpload,
       lastFullSyncAt: this.lastFullSyncAt,
@@ -134,7 +140,21 @@ export class AutoSync {
   }
 
   publish() { this.notify(this.status()); }
-  setConnection(state) { this.connection = state; this.publish(); }
+  setConnection(state) {
+    if (state === 'online') this.standby = false;
+    this.connection = state;
+    this.publish();
+  }
+  setStandby(flag) {
+    const next = Boolean(flag);
+    this.standby = next;
+    if (next) {
+      this.connection = 'standby';
+      this.lastError = null;
+      this.requests = [];
+    }
+    this.publish();
+  }
 
   run(operation) {
     const promise = this.queue.then(operation);
@@ -152,13 +172,13 @@ export class AutoSync {
 
   // Periodic & on-connect Cookie + open-tab Storage synchronization so
   // Ditto keeps persistent login state even after the user's browser closes.
-  fullSync({ force = false } = {}) {
+  fullSync({ force = false, takeover = false } = {}) {
     return this.run(async () => {
       if (!this.settings) {
         if (force) throw new Error('请先配对。');
         return null;
       }
-      if (!force && !this.enabled) return null;
+      if (!force && !takeover && (!this.enabled || this.standby)) return null;
       const revision = this.revision;
       this.uploading = true;
       this.lastError = null;
@@ -170,9 +190,9 @@ export class AutoSync {
           excludedDomains: this.excludedDomains,
         });
         this.progress('authorization-check');
-        if (!await this.current(revision) || (!force && !this.enabled)) return null;
+        if (!await this.current(revision) || (!force && !takeover && (!this.enabled || this.standby))) return null;
         const digest = snapshotDigest(snapshot);
-        if (!force && digest === this.lastFullDigest) {
+        if (!force && !takeover && digest === this.lastFullDigest) {
           this.lastFullSyncAt = new Date().toISOString();
           return { skipped: true, cookieCount: snapshot.cookies.length };
         }
@@ -182,7 +202,7 @@ export class AutoSync {
           const key = cookieDeltaKey(cookie);
           const val = cookieDeltaValue(cookie);
           nextCookies.set(key, val);
-          if (force || !this.hasBaseline || this.lastSyncedCookies.get(key) !== val) {
+          if (force || takeover || !this.hasBaseline || this.lastSyncedCookies.get(key) !== val) {
             deltaCookies.push(cookie);
           }
         }
@@ -191,22 +211,30 @@ export class AutoSync {
         for (const item of snapshot.origins || []) {
           const val = storageDeltaValue(item);
           nextStorage.set(item.origin, val);
-          if (force || !this.hasBaseline || this.lastSyncedStorage.get(item.origin) !== val) {
+          if (force || takeover || !this.hasBaseline || this.lastSyncedStorage.get(item.origin) !== val) {
             deltaOrigins.push(item);
           }
         }
-        if (!force && this.hasBaseline && !deltaCookies.length && !deltaOrigins.length) {
+        if (!force && !takeover && this.hasBaseline && !deltaCookies.length && !deltaOrigins.length) {
           this.lastFullDigest = digest;
           this.lastSyncedCookies = nextCookies;
           this.lastSyncedStorage = nextStorage;
           this.lastFullSyncAt = new Date().toISOString();
           return { skipped: true, cookieCount: snapshot.cookies.length };
         }
-        const uploadBody = (!force && this.hasBaseline)
+        const uploadBody = (!force && !takeover && this.hasBaseline)
           ? { ...snapshot, cookies: deltaCookies, origins: deltaOrigins }
           : snapshot;
         this.progress('upload');
-        const pending = await uploadSnapshot(this.settings, uploadBody, this.fetcher);
+        const pending = await uploadSnapshot(this.settings, uploadBody, this.fetcher, {
+          clientId: this.clientId,
+          takeover,
+        });
+        if (pending?.standby) {
+          this.setStandby(true);
+          this.onStandby?.();
+          return null;
+        }
         this.lastFullDigest = digest;
         this.lastSyncedCookies = nextCookies;
         this.lastSyncedStorage = nextStorage;
@@ -232,7 +260,7 @@ export class AutoSync {
   // Active push when the user opens or loads new tabs in Chrome.
   syncTabOrigins(rawOrigins) {
     return this.run(async () => {
-      if (!this.enabled || !this.settings) return null;
+      if (!this.enabled || this.standby || !this.settings) return null;
       const origins = [...new Set((rawOrigins || []).map(item => {
         try { return originOf(item); } catch { return null; }
       }).filter(origin => origin && !isOriginExcluded(origin, this.excludedDomains)))].slice(0, 20);
@@ -246,9 +274,14 @@ export class AutoSync {
           excludedDomains: this.excludedDomains,
         });
         this.progress('authorization-check');
-        if (!await this.current(revision) || !this.enabled) return null;
+        if (!await this.current(revision) || !this.enabled || this.standby) return null;
         this.progress('upload');
-        const pending = await uploadSnapshot(this.settings, snapshot, this.fetcher);
+        const pending = await uploadSnapshot(this.settings, snapshot, this.fetcher, { clientId: this.clientId });
+        if (pending?.standby) {
+          this.setStandby(true);
+          this.onStandby?.();
+          return null;
+        }
         this.lastFullDigest = null; // Next periodic tick reconciles full profile digest.
         this.pending = pending?.id ? { id: pending.id, origins: pending.origins || [] } : null;
         this.lastUpload = {
@@ -268,7 +301,7 @@ export class AutoSync {
 
   automatic() {
     return this.run(async () => {
-      if (!this.enabled || !this.settings) return null;
+      if (!this.enabled || this.standby || !this.settings) return null;
       const waiting = this.requests.filter(request => request.status === 'waiting' && !this.completed.has(request.id));
       const eligible = [];
       for (const request of waiting) {
@@ -289,7 +322,7 @@ export class AutoSync {
         });
         // Removing consent/clearing pairing while capture runs cancels upload.
         this.progress('authorization-check');
-        if (!await this.current(revision) || !this.enabled) return null;
+        if (!await this.current(revision) || !this.enabled || this.standby) return null;
         const settings = this.settings;
         this.progress('upload');
         // Native worker fetch is receiver-sensitive. Keep unbound to application objects.
@@ -298,11 +331,17 @@ export class AutoSync {
         const { body, headers: extraHeaders } = await prepareUploadBody(payload, { allowGzip: fetcher === fetch });
         const headers = { 'Content-Type': 'application/json', ...extraHeaders };
         if (settings.syncToken) headers.Authorization = `Bearer ${settings.syncToken}`;
+        if (this.clientId) headers['X-Ditto-Client'] = this.clientId;
         const response = await fetcher(`${syncEndpoint(settings)}/api/sync/auto`, {
           method: 'POST', headers, body, signal: AbortSignal.timeout(20000),
         });
         const result = await response.json();
         if (!response.ok) throw new Error('按需上传未完成；会在连接恢复或请求更新后重试。');
+        if (result?.standby) {
+          this.setStandby(true);
+          this.onStandby?.();
+          return null;
+        }
         this.pending = { id: result.pending.id, origins: result.pending.origins };
         for (const request of eligible) this.completed.add(request.id);
         this.lastUpload = {

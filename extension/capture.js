@@ -388,11 +388,31 @@ export async function prepareUploadBody(payload, { allowGzip = true } = {}) {
   return { body: text, headers: {} };
 }
 
-export async function uploadSnapshot(settings, snapshot, fetcher = fetch) {
+let fallbackClientId = null;
+
+export async function getExtensionClientId(api = globalThis.chrome) {
+  if (api?.storage?.session?.get && api?.storage?.session?.set) {
+    try {
+      const saved = await api.storage.session.get(['dittoClientId']);
+      if (typeof saved?.dittoClientId === 'string' && /^[\w:-]{6,80}$/.test(saved.dittoClientId)) {
+        return saved.dittoClientId;
+      }
+      const generated = `ext-${crypto.randomUUID()}`;
+      await api.storage.session.set({ dittoClientId: generated });
+      return generated;
+    } catch { /* Fall back to worker-lifetime ID below. */ }
+  }
+  if (!fallbackClientId) fallbackClientId = `ext-${crypto.randomUUID()}`;
+  return fallbackClientId;
+}
+
+export async function uploadSnapshot(settings, snapshot, fetcher = fetch, { clientId = null, takeover = false } = {}) {
   const endpoint = syncEndpoint(settings);
   const { body, headers: extraHeaders } = await prepareUploadBody(snapshot, { allowGzip: fetcher === fetch });
   const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (settings.syncToken) headers.Authorization = `Bearer ${settings.syncToken}`;
+  if (clientId) headers['X-Ditto-Client'] = clientId;
+  if (takeover) headers['X-Ditto-Takeover'] = '1';
   const response = await fetcher(`${endpoint}/api/sync`, {
     method: 'POST',
     headers,
@@ -401,5 +421,6 @@ export async function uploadSnapshot(settings, snapshot, fetcher = fetch) {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || '上传失败。');
+  if (result.standby) return { standby: true, ...(result.pending || {}) };
   return result.applied || result.pending;
 }

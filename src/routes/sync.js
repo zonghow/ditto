@@ -16,6 +16,7 @@ export function registerSyncRoutes({
   requireDashboard,
   requireSync,
   hasConnectedExtension,
+  isSyncSourceAllowed = () => true,
   log,
 }) {
   const json = express.json({ limit: '32mb', strict: true, inflate: true });
@@ -177,9 +178,21 @@ export function registerSyncRoutes({
     return { status: 200, data: { ok: true, pending, applied } };
   };
 
-  app.get('/api/sync/requests', requireSync, (request, response) => response.json({ ok: true, ...cookieRequests.summary(sync.summary()) }));
+  const standbyIgnoredPayload = () => ({
+    ok: true,
+    standby: true,
+    applied: false,
+    pending: { id: 'standby-ignored', cookieCount: 0, storageCount: 0, origins: [], warnings: [] },
+  });
+
+  app.get('/api/sync/requests', requireSync, (request, response) => {
+    if (!isSyncSourceAllowed(request)) return response.json({ ok: true, standby: true, requests: [], pending: null });
+    return response.json({ ok: true, ...cookieRequests.summary(sync.summary()) });
+  });
   app.post('/api/sync/auto', requireSync, json, async (request, response) => {
+    if (!isSyncSourceAllowed(request)) return response.status(202).json(standbyIgnoredPayload());
     const result = await syncQueue.run(async () => {
+      if (!isSyncSourceAllowed(request)) return { status: 202, data: standbyIgnoredPayload() };
       if (config.syncUpstream) await sync.refresh();
       const snapshot = normalizeSnapshot(request.body?.snapshot);
       cookieRequests.validateUpload(request.body?.requestIds, snapshot, sync.summary());
@@ -190,7 +203,11 @@ export function registerSyncRoutes({
     response.status(result.status).json(result.data);
   });
   app.post('/api/sync', requireSync, json, async (request, response) => {
-    const result = await syncQueue.run(() => receiveSnapshot(request.body));
+    if (!isSyncSourceAllowed(request)) return response.status(202).json(standbyIgnoredPayload());
+    const result = await syncQueue.run(() => {
+      if (!isSyncSourceAllowed(request)) return { status: 202, data: standbyIgnoredPayload() };
+      return receiveSnapshot(request.body);
+    });
     cookieRequests.reconcile(sync.summary());
     response.status(result.status).json(result.data);
   });

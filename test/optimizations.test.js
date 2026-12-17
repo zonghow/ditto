@@ -642,7 +642,7 @@ test('enhanced CLI supports Shadow DOM/iframe snapshots, scroll, upload, console
   assert.equal(browser.screencast.hasViewers(opened.tabId), false);
 });
 
-test('importSnapshotToBrowser skips unchanged localStorage in full mode without spawning a seed page or locking browser', async () => {
+test('importSnapshotToBrowser never locks browser.importing, skips unchanged localStorage, and bounds hung tab sessionStorage evals', async () => {
   let newPageCalls = 0;
   let importingLocked = false;
   const mockSeedPage = {
@@ -660,14 +660,22 @@ test('importSnapshotToBrowser skips unchanged localStorage in full mode without 
   browser.ready = true;
   browser.on('change', s => { if (s.importing) importingLocked = true; });
   browser.context = {
-    newPage: async () => { newPageCalls++; return mockSeedPage; },
+    newPage: async () => {
+      assert.equal(browser.creatingHiddenPage > 0, true);
+      newPageCalls++;
+      return mockSeedPage;
+    },
     newCDPSession: async () => mockCdp,
   };
   browser.tabs.set('existing', {
     id: 'existing',
     hidden: false,
     crashed: false,
-    page: { isClosed: () => false, url: () => 'https://other.test/' },
+    page: {
+      isClosed: () => false,
+      url: () => 'https://hung.test/',
+      evaluate: () => new Promise(() => {}), // Simulates an unresponsive heavy tab main thread
+    },
     cdp: mockCdp,
   });
 
@@ -680,11 +688,11 @@ test('importSnapshotToBrowser skips unchanged localStorage in full mode without 
   assert.equal(first.writtenStorage, 1);
   assert.equal(first.skippedUnchangedStorage, 0);
   assert.equal(newPageCalls, 1);
-  assert.equal(importingLocked, true);
+  assert.equal(importingLocked, false);
+  assert.equal(browser.importing, false);
 
   // Second full import with identical localStorage + updated cookie must NOT open seedPage or lock browser.importing.
   newPageCalls = 0;
-  importingLocked = false;
   const second = await importSnapshotToBrowser(browser, {
     ...snap,
     cookies: [{ name: 'sid', value: 'v2', url: 'https://app.test/', path: '/', secure: true, httpOnly: true }],
@@ -695,13 +703,19 @@ test('importSnapshotToBrowser skips unchanged localStorage in full mode without 
   assert.equal(newPageCalls, 0);
   assert.equal(importingLocked, false);
 
-  // Changing localStorage triggers seedPage again cleanly.
+  // Changing localStorage + hung tab sessionStorage still completes within ~1.6s instead of hanging 30s+.
+  const startedAt = Date.now();
   const third = await importSnapshotToBrowser(browser, {
     ...snap,
-    origins: [{ origin: 'https://app.test', localStorage: [{ name: 'k', value: 'v2' }], sessionStorage: [] }],
+    origins: [
+      { origin: 'https://app.test', localStorage: [{ name: 'k', value: 'v2' }], sessionStorage: [] },
+      { origin: 'https://hung.test', localStorage: [], sessionStorage: [{ name: 'sk', value: 'sv' }] },
+    ],
   });
+  assert.ok(Date.now() - startedAt < 4000);
   assert.equal(third.writtenStorage, 1);
   assert.equal(newPageCalls, 1);
+  assert.equal(importingLocked, false);
 });
 
 test('SyncStore.applyDirect skips pending.json when Chromium is ready and falls back to pending.json on error or unready state', async t => {

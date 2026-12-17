@@ -132,6 +132,14 @@ button { transition: background .14s ease, border-color .14s ease, color .14s ea
   background: var(--green);
   box-shadow: 0 0 6px color-mix(in srgb, var(--green) 70%, transparent);
 }
+.conn-pill[data-state="standby"] {
+  color: var(--blue-soft-text);
+  background: var(--blue-soft-bg);
+  border-color: var(--blue-soft-border);
+}
+.conn-pill[data-state="standby"]::before {
+  background: var(--blue);
+}
 
 .viewer-btn {
   margin-left: auto;
@@ -182,6 +190,10 @@ input[type="password"]::placeholder { color: var(--placeholder); }
   background: var(--green);
   box-shadow: 0 0 7px color-mix(in srgb, var(--green) 65%, transparent);
   flex-shrink: 0;
+}
+.endpoint-bar[data-standby="1"] .endpoint-dot {
+  background: var(--blue);
+  box-shadow: none;
 }
 .endpoint-text {
   flex: 1; min-width: 0; font-size: 11.5px; color: var(--text);

@@ -44,7 +44,7 @@ export function createApplication({ config, credentials, browser, sync, logger, 
       response.set({
         'Access-Control-Allow-Origin': request.headers.origin,
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Content-Encoding',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Content-Encoding, X-Ditto-Client, X-Ditto-Takeover',
         'Vary': 'Origin',
       });
     }
@@ -205,6 +205,7 @@ export function createApplication({ config, credentials, browser, sync, logger, 
     requireDashboard,
     requireSync,
     hasConnectedExtension: wsHub.hasConnectedExtension,
+    isSyncSourceAllowed: wsHub.isSyncSourceAllowed,
     log,
   });
   wsHub.attachSyncHooks(syncRoutes);

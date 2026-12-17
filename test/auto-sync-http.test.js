@@ -86,3 +86,91 @@ test('extension demand channel authenticates privately and can only stage reques
   assert.equal(await closed, 1008);
   assert.equal(imports, 1);
 });
+
+test('single-primary arbitration demotes superseded browsers, ignores standby/legacy uploads, and resists wake-from-sleep hijacks', async t => {
+  const directory = await mkdtemp(path.join(process.env.DITTO_TEST_TEMP || os.tmpdir(), 'ditto-primary-arb-'));
+  const credentials = await loadCredentials(directory);
+  const sync = new SyncStore(directory);
+  await sync.load();
+  const browser = new EventEmitter();
+  let imports = 0;
+  Object.assign(browser, {
+    ready: true, control: new ControlLease(), assets: new AssetCache(),
+    summary: () => ({ ready: true, importing: false, tabs: [] }),
+    cachedRecordings: () => [], setViewer() {}, removeViewer() {},
+    importSnapshot: async snapshot => { imports++; return { importedCookies: snapshot.cookies.length, importedOrigins: 0, importedStorage: 0 }; },
+  });
+  const app = createApplication({ config: configuration({ port: 0, dataDir: directory, authRequired: true }), credentials, browser, sync });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => app.close());
+
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const wsUrl = `${base.replace('http:', 'ws:')}/api/sync/live`;
+  const extensionOrigin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+
+  // 1. Old Mac connects as initial primary
+  const wsOld = new WebSocket(wsUrl, { origin: extensionOrigin });
+  await new Promise((resolve, reject) => { wsOld.once('open', resolve); wsOld.once('error', reject); });
+  const oldWelcomeP = new Promise(resolve => wsOld.once('message', raw => resolve(JSON.parse(raw.toString()))));
+  wsOld.send(JSON.stringify({ type: 'authenticate', token: credentials.syncToken, clientId: 'ext-old-mac' }));
+  const oldWelcome = await oldWelcomeP;
+  assert.equal(oldWelcome.type, 'sync-requests');
+  assert.equal(oldWelcome.active, true);
+
+  // 2. New Mac connects with takeover: true -> Old Mac receives sync-standby + 4009 close
+  const oldStandbyMsgP = new Promise(resolve => wsOld.once('message', raw => resolve(JSON.parse(raw.toString()))));
+  const oldClosedP = new Promise(resolve => wsOld.once('close', code => resolve(code)));
+
+  const wsNew = new WebSocket(wsUrl, { origin: extensionOrigin });
+  await new Promise((resolve, reject) => { wsNew.once('open', resolve); wsNew.once('error', reject); });
+  const newWelcomeP = new Promise(resolve => wsNew.once('message', raw => resolve(JSON.parse(raw.toString()))));
+  wsNew.send(JSON.stringify({ type: 'authenticate', token: credentials.syncToken, clientId: 'ext-new-mac', takeover: true }));
+
+  const [newWelcome, oldStandbyMsg, oldCloseCode] = await Promise.all([newWelcomeP, oldStandbyMsgP, oldClosedP]);
+  assert.equal(newWelcome.type, 'sync-requests');
+  assert.equal(newWelcome.active, true);
+  assert.equal(oldStandbyMsg.type, 'sync-standby');
+  assert.equal(oldCloseCode, 4009);
+
+  // 3. Old Mac waking from sleep (takeover: false) is parked into standby without disturbing New Mac
+  const wsWake = new WebSocket(wsUrl, { origin: extensionOrigin });
+  await new Promise((resolve, reject) => { wsWake.once('open', resolve); wsWake.once('error', reject); });
+  const wakeMsgP = new Promise(resolve => wsWake.once('message', raw => resolve(JSON.parse(raw.toString()))));
+  const wakeCloseP = new Promise(resolve => wsWake.once('close', code => resolve(code)));
+  wsWake.send(JSON.stringify({ type: 'authenticate', token: credentials.syncToken, clientId: 'ext-old-mac', takeover: false }));
+  const [wakeMsg, wakeClose] = await Promise.all([wakeMsgP, wakeCloseP]);
+  assert.equal(wakeMsg.type, 'sync-standby');
+  assert.equal(wakeClose, 4009);
+  assert.equal(wsNew.readyState, WebSocket.OPEN);
+
+  // 4. Standby & legacy un-updated HTTP POST /api/sync uploads are ignored (0 imports), while New Mac uploads succeed
+  const payload = JSON.stringify({
+    schemaVersion: 1,
+    mode: 'full',
+    cookies: [{ name: 'sid', value: 'v1', domain: '.example.com', path: '/', hostOnly: false }],
+    origins: [],
+  });
+  const baseHeaders = { Authorization: `Bearer ${credentials.syncToken}`, Origin: extensionOrigin, 'Content-Type': 'application/json' };
+
+  const standbyUpload = await fetch(`${base}/api/sync`, {
+    method: 'POST', headers: { ...baseHeaders, 'X-Ditto-Client': 'ext-old-mac' }, body: payload,
+  });
+  assert.equal(standbyUpload.status, 202);
+  assert.equal((await standbyUpload.json()).standby, true);
+  assert.equal(imports, 0);
+
+  const legacyUpload = await fetch(`${base}/api/sync`, {
+    method: 'POST', headers: baseHeaders, body: payload,
+  });
+  assert.equal(legacyUpload.status, 202);
+  assert.equal((await legacyUpload.json()).standby, true);
+  assert.equal(imports, 0);
+
+  const primaryUpload = await fetch(`${base}/api/sync`, {
+    method: 'POST', headers: { ...baseHeaders, 'X-Ditto-Client': 'ext-new-mac' }, body: payload,
+  });
+  assert.equal(primaryUpload.status, 200);
+  assert.equal(imports, 1);
+
+  wsNew.close();
+});

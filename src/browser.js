@@ -161,6 +161,7 @@ export class BrowserService extends EventEmitter {
   cookieFingerprints = new Map();
   storageFingerprints = new Map();
   importing = false;
+  creatingHiddenPage = 0;
   activeImport = null;
   lastImport = null;
   assetRefills = new Map();
@@ -440,7 +441,12 @@ export class BrowserService extends EventEmitter {
   }
 
   track(page) {
-    if (page.isClosed() || this.hiddenPages.has(page) || [...this.tabs.values()].some(tab => tab.page === page)) return;
+    if (page.isClosed()) return;
+    if (this.creatingHiddenPage > 0) {
+      this.hiddenPages.add(page);
+      return;
+    }
+    if (this.hiddenPages.has(page) || [...this.tabs.values()].some(tab => tab.page === page)) return;
     let orderRank = null;
     for (const item of this.tabs.values()) {
       if (Number.isFinite(item.orderRank)) orderRank = Math.max(orderRank ?? 0, item.orderRank + 1000);

@@ -61,10 +61,25 @@ export function createWsHub({
   });
   const syncWss = new WebSocketServer({ noServer: true, maxPayload: 65536, perMessageDeflate: false });
 
-  const hasConnectedExtension = () => [...syncWss.clients].some(ws => ws.readyState === WebSocket.OPEN && ws.authenticated);
-  const connectedExtensionCount = () => [...syncWss.clients].filter(ws => ws.readyState === WebSocket.OPEN && ws.authenticated).length;
+  const normalizeClientId = value => (typeof value === 'string' && /^[\w:-]{6,80}$/.test(value) ? value : null);
+  let primarySyncWs = null;
+  const getPrimarySyncWs = () => (
+    primarySyncWs && primarySyncWs.readyState === WebSocket.OPEN && primarySyncWs.authenticated && !primarySyncWs.standby
+      ? primarySyncWs
+      : null
+  );
+  const hasConnectedExtension = () => Boolean(getPrimarySyncWs());
+  const connectedExtensionCount = () => [...syncWss.clients].filter(ws => ws.readyState === WebSocket.OPEN && ws.authenticated && !ws.standby).length;
 
   const pendingHistorySearches = new Map();
+  const cancelPendingHistoryForClient = ws => {
+    for (const [reqId, pending] of pendingHistorySearches) {
+      if (pending.client !== ws) continue;
+      pendingHistorySearches.delete(reqId);
+      clearTimeout(pending.timer);
+      pending.resolve([]);
+    }
+  };
   const sanitizeHistoryItems = items => {
     if (!Array.isArray(items)) return [];
     const clean = [];
@@ -102,7 +117,7 @@ export function createWsHub({
   };
 
   const queryExtensionHistory = (query, limit = 20, timeoutMs = 800) => new Promise(resolve => {
-    const client = [...syncWss.clients].find(ws => ws.readyState === WebSocket.OPEN && ws.authenticated);
+    const client = getPrimarySyncWs();
     if (!client || pendingHistorySearches.size >= 24) { resolve([]); return; }
     const requestId = randomUUID();
     const timer = setTimeout(() => {
@@ -139,10 +154,45 @@ export function createWsHub({
   });
   const state = () => broadcast(statePayload());
 
+  const demoteToStandby = (ws, activeClientId = null) => {
+    if (!ws) return;
+    ws.standby = true;
+    cancelPendingHistoryForClient(ws);
+    if (ws.clientId) {
+      send(ws, { type: 'sync-standby', reason: 'superseded', ...(activeClientId ? { activeClientId } : {}) });
+      ws.close(4009, 'Superseded by active browser');
+    } else {
+      // Keep legacy extensions without clientId quietly parked so they neither receive demands nor reconnect-loop every 5s.
+      send(ws, { type: 'sync-requests', requests: [], pending: null });
+    }
+  };
+
+  const isSyncSourceAllowed = request => {
+    if (!request?.headers?.origin?.startsWith('chrome-extension://')) return true;
+    const current = getPrimarySyncWs();
+    const reqClientId = normalizeClientId(request.headers['x-ditto-client']);
+    const reqTakeover = request.headers['x-ditto-takeover'] === '1';
+    if (!current) return true;
+    if (reqTakeover && reqClientId) {
+      if (current.clientId !== reqClientId) {
+        log('ext', `http takeover superseded previous extension (old=${current.clientId || current.remoteAddress || 'legacy'} new=${reqClientId})`);
+        primarySyncWs = null;
+        demoteToStandby(current, reqClientId);
+        state();
+      }
+      return true;
+    }
+    if (current.clientId) return reqClientId === current.clientId;
+    if (reqClientId) return true;
+    const reqAddr = request.socket?.remoteAddress || null;
+    if (reqAddr && current.remoteAddress && reqAddr !== current.remoteAddress) return false;
+    return true;
+  };
+
   const syncState = () => {
-    if (!syncWss.clients.size) return;
-    const serialized = JSON.stringify({ type: 'sync-requests', ...cookieRequests.summary(sync.summary()) });
-    for (const ws of syncWss.clients) if (ws.authenticated) sendRaw(ws, serialized);
+    const client = getPrimarySyncWs();
+    if (!client) return;
+    send(client, { type: 'sync-requests', active: true, ...cookieRequests.summary(sync.summary()) });
   };
 
   server.on('upgrade', (request, socket, head) => {
@@ -162,8 +212,11 @@ export function createWsHub({
     wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws, request));
   });
 
-  syncWss.on('connection', ws => {
+  syncWss.on('connection', (ws, request) => {
     ws.authenticated = false;
+    ws.standby = false;
+    ws.clientId = null;
+    ws.remoteAddress = request?.socket?.remoteAddress || null;
     const timeout = setTimeout(() => ws.close(1008, 'Authentication required'), 5000);
     ws.on('message', raw => {
       try {
@@ -174,16 +227,42 @@ export function createWsHub({
             return;
           }
           ws.authenticated = true;
+          ws.clientId = normalizeClientId(message.clientId);
+          const takeover = Boolean(message.takeover);
           clearTimeout(timeout);
-          log('ext', `connected (clients=${connectedExtensionCount()})`);
-          const welcome = { type: 'sync-requests', ...cookieRequests.summary(sync.summary()) };
+
+          const current = getPrimarySyncWs();
+          const sameClient = Boolean(current && ws.clientId && current.clientId === ws.clientId);
+          const upgradeLegacy = Boolean(current && !current.clientId && ws.clientId);
+          const shouldPromote = !current || sameClient || takeover || upgradeLegacy;
+
+          if (!shouldPromote) {
+            log('ext', `parked standby extension (client=${ws.clientId || ws.remoteAddress || 'legacy'})`);
+            demoteToStandby(ws, current?.clientId || null);
+            return;
+          }
+
+          if (current && current !== ws) {
+            log('ext', `superseded previous extension (old=${current.clientId || current.remoteAddress || 'legacy'} new=${ws.clientId || ws.remoteAddress || 'legacy'})`);
+            primarySyncWs = null;
+            demoteToStandby(current, ws.clientId);
+          }
+
+          ws.standby = false;
+          primarySyncWs = ws;
+          log('ext', `connected (client=${ws.clientId || 'legacy'} clients=${connectedExtensionCount()})`);
+          const welcome = { type: 'sync-requests', active: true, ...cookieRequests.summary(sync.summary()) };
           if (authRequired && typeof createViewerSession === 'function') {
             welcome.viewerSession = createViewerSession();
           }
           send(ws, welcome);
           state();
         } else if (message.type === 'heartbeat') {
-          send(ws, { type: 'sync-requests', ...cookieRequests.summary(sync.summary()) });
+          if (ws.standby || getPrimarySyncWs() !== ws) {
+            demoteToStandby(ws, getPrimarySyncWs()?.clientId || null);
+          } else {
+            send(ws, { type: 'sync-requests', active: true, ...cookieRequests.summary(sync.summary()) });
+          }
         } else if (message.type === 'history-results' && typeof message.requestId === 'string') {
           const pending = pendingHistorySearches.get(message.requestId);
           if (pending && pending.client === ws) {
@@ -196,14 +275,11 @@ export function createWsHub({
     });
     ws.on('close', () => {
       clearTimeout(timeout);
-      for (const [reqId, pending] of pendingHistorySearches) {
-        if (pending.client !== ws) continue;
-        pendingHistorySearches.delete(reqId);
-        clearTimeout(pending.timer);
-        pending.resolve([]);
-      }
-      if (ws.authenticated) log('ext', `disconnected (clients=${connectedExtensionCount()})`);
-      state();
+      cancelPendingHistoryForClient(ws);
+      const wasPrimary = primarySyncWs === ws;
+      if (wasPrimary) primarySyncWs = null;
+      if (ws.authenticated && !ws.standby) log('ext', `disconnected (clients=${connectedExtensionCount()})`);
+      if (wasPrimary) state();
     });
     ws.on('error', () => {});
   });
@@ -547,6 +623,7 @@ export function createWsHub({
     wss,
     syncWss,
     hasConnectedExtension,
+    isSyncSourceAllowed,
     queryExtensionHistory,
     closeSessionsByCookie,
     attachSyncHooks,

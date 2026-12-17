@@ -4,6 +4,19 @@ import { InputError } from './snapshot.js';
 const MAX_FINGERPRINTS = 60000;
 const MAX_STORAGE_FINGERPRINTS = 5000;
 const COOKIE_CONCURRENCY = 24;
+const SEED_GOTO_TIMEOUT_MS = 2500;
+const STORAGE_EVAL_TIMEOUT_MS = 1500;
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('storage-import-timeout')), ms);
+      timer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 function cookieKey(cookie) {
   return JSON.stringify([
@@ -52,7 +65,14 @@ async function mapConcurrent(items, limit, worker) {
   await Promise.all(runners);
 }
 
-export async function importSnapshotToBrowser(browser, snapshot) {
+export function importSnapshotToBrowser(browser, snapshot) {
+  const run = () => applySnapshotToBrowser(browser, snapshot);
+  const queued = (browser._importQueue || Promise.resolve()).then(run, run);
+  browser._importQueue = queued.catch(() => {});
+  return queued;
+}
+
+async function applySnapshotToBrowser(browser, snapshot) {
   if (!browser.ready) throw new InputError('Chromium 尚未就绪。', 409);
   const fullMode = snapshot.mode === 'full';
   const storageFingerprints = browser.storageFingerprints || (browser.storageFingerprints = new Map());
@@ -83,18 +103,10 @@ export async function importSnapshotToBrowser(browser, snapshot) {
     }
   }
 
-  // Only seeding changed localStorage requires a hidden seed page and an import lock.
-  // Cookie-only writes and sessionStorage merges never interrupt live viewing or Agent work.
+  // Hidden seed-page localStorage writes run silently in the background without
+  // setting browser.importing, so live viewer interaction, rrweb replay, and
+  // Agent commands stay completely unobstructed.
   const needsSeedPage = localTargets.length > 0;
-
-  if (needsSeedPage && browser.importing) throw new InputError('Chromium 正忙，请稍后重试。', 409);
-
-  let finishImport;
-  if (needsSeedPage) {
-    browser.importing = true;
-    browser.activeImport = new Promise(resolve => { finishImport = resolve; });
-    browser.emit('change', browser.summary());
-  }
 
   const warnings = [];
   let importedCookies = 0;
@@ -139,14 +151,19 @@ export async function importSnapshotToBrowser(browser, snapshot) {
     }
 
     if (needsSeedPage || (cookiesToWrite.length > 0 && !cdp)) {
-      seedPage = await browser.context.newPage();
-      browser.hiddenPages.add(seedPage);
+      browser.creatingHiddenPage = (browser.creatingHiddenPage || 0) + 1;
+      try {
+        seedPage = await withTimeout(browser.context.newPage(), 4000);
+        browser.hiddenPages.add(seedPage);
+      } finally {
+        browser.creatingHiddenPage = Math.max(0, (browser.creatingHiddenPage || 1) - 1);
+      }
       const seedTab = [...browser.tabs.values()].find(tab => tab.page === seedPage);
       if (seedTab) { seedTab.hidden = true; browser.tabs.delete(seedTab.id); }
-      cdp = await browser.context.newCDPSession(seedPage);
+      cdp = await withTimeout(browser.context.newCDPSession(seedPage), 3000);
       ownsCdp = true;
-      await cdp.send('Network.enable');
-      await cdp.send('Network.setBypassServiceWorker', { bypass: true });
+      await withTimeout(cdp.send('Network.enable'), 2000);
+      await withTimeout(cdp.send('Network.setBypassServiceWorker', { bypass: true }), 2000);
     }
 
     if (cookiesToWrite.length > 0 && cdp) {
@@ -180,11 +197,11 @@ export async function importSnapshotToBrowser(browser, snapshot) {
           status: 200, contentType: 'text/html',
           body: '<!doctype html><title>Ditto storage import</title>',
         }));
-        await seedPage.goto(seedUrl, { waitUntil: 'domcontentloaded', timeout: 8000 });
-        await seedPage.evaluate(items => {
+        await seedPage.goto(seedUrl, { waitUntil: 'domcontentloaded', timeout: SEED_GOTO_TIMEOUT_MS });
+        await withTimeout(seedPage.evaluate(items => {
           // Merge only the supplied keys, preserving unrelated browser state.
           for (const { name, value } of items) localStorage.setItem(name, value);
-        }, item.localStorage);
+        }, item.localStorage), STORAGE_EVAL_TIMEOUT_MS);
         await seedPage.unroute(seedUrl);
         writtenStorage += item.localStorage.length;
         importedOriginSet.add(item.origin);
@@ -213,11 +230,11 @@ export async function importSnapshotToBrowser(browser, snapshot) {
             skippedTabs++;
             continue;
           }
-          await tab.page.evaluate(items => {
+          await withTimeout(tab.page.evaluate(items => {
             for (const { name, value } of items) {
               try { sessionStorage.setItem(name, value); } catch {}
             }
-          }, item.sessionStorage);
+          }, item.sessionStorage), STORAGE_EVAL_TIMEOUT_MS);
           if (storageFingerprints.size >= MAX_STORAGE_FINGERPRINTS) storageFingerprints.clear();
           storageFingerprints.set(ssKey, fp);
           writtenTabs++;
@@ -246,13 +263,10 @@ export async function importSnapshotToBrowser(browser, snapshot) {
       importWarnings: warnings,
     };
   } finally {
-    if (ownsCdp) await cdp?.detach().catch(() => {});
-    await seedPage?.close().catch(() => {});
-    if (needsSeedPage) {
-      browser.importing = false;
-      browser.activeImport = null;
-      finishImport?.();
-      browser.emit('change', browser.summary());
+    if (ownsCdp) await withTimeout(cdp?.detach(), 1500).catch(() => {});
+    if (seedPage) {
+      await withTimeout(seedPage.close(), 1500).catch(() => {});
+      browser.hiddenPages.delete(seedPage);
     }
   }
 }
