@@ -93,7 +93,7 @@ export function createApplication({ config, credentials, browser, sync, logger, 
   const log = (scope, message) => appLogger.log(scope, message);
 
   const server = http.createServer(app);
-  server.requestTimeout = 30000;
+  server.requestTimeout = 90000;
   server.headersTimeout = 15000;
 
   const createViewerSession = authRequired && authentication.hasUnifiedToken()

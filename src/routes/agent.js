@@ -143,7 +143,10 @@ export function registerAgentRoutes({
   app.post('/api/agent/eval', requireAgent, express.json({ limit: '128kb' }), async (request, response) => {
     const startedAt = Date.now();
     const ctx = agentContext(request);
-    const result = await browser.agentEvaluate(request.body?.tabId, request.body?.expression, ctx);
+    const result = await browser.agentEvaluate(request.body?.tabId, request.body?.expression, {
+      ...ctx,
+      timeout: request.body?.timeout,
+    });
     log('agent', `${ctx.agent || 'cli'} eval tab=${result.tabId?.slice(0, 8)} (${Date.now() - startedAt}ms)`);
     response.json(result);
   });

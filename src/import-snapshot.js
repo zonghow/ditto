@@ -154,7 +154,11 @@ async function applySnapshotToBrowser(browser, snapshot) {
       browser.creatingHiddenPage = (browser.creatingHiddenPage || 0) + 1;
       try {
         seedPage = await withTimeout(browser.context.newPage(), 4000);
+        browser.consecutiveBrowserHangs = 0;
         browser.hiddenPages.add(seedPage);
+      } catch (err) {
+        if (err?.message === 'storage-import-timeout') browser.noteBrowserHang?.('seed-newPage');
+        throw new InputError('后台创建登录态导入页超时。', 504);
       } finally {
         browser.creatingHiddenPage = Math.max(0, (browser.creatingHiddenPage || 1) - 1);
       }

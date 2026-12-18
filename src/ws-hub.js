@@ -382,6 +382,8 @@ export function createWsHub({
   };
 
   const onTabCrashed = ({ tabId, url }) => log('browser', `tab crashed tab=${String(tabId || '').slice(0, 8)} url=${safeUrl(url)}`);
+  const onBrowserHang = ({ reason, hangs }) => log('browser', `wedged Chromium detected (reason=${reason} hangs=${hangs}), force-restarting`);
+  const onBrowserRecovered = ({ reason }) => log('browser', `Chromium recovered cleanly after hang (reason=${reason})`);
   const onVisit = ({ url, title } = {}) => { if (url) historyStore.record(url, title); };
   const onDevtools = ({ tabId, kind, entry }) => {
     if (!wss.clients.size || !tabId) return;
@@ -409,6 +411,8 @@ export function createWsHub({
   browser.on('asset', onAssetReady);
   browser.on('screencast-frame', onScreencastFrame);
   browser.on('tab-crashed', onTabCrashed);
+  browser.on('browser-hang', onBrowserHang);
+  browser.on('browser-recovered', onBrowserRecovered);
   browser.on('visit', onVisit);
   browser.on('devtools', onDevtools);
   browser.on('devtools-cleared', onDevtoolsCleared);
@@ -605,6 +609,8 @@ export function createWsHub({
     browser.off('asset', onAssetReady);
     browser.off('screencast-frame', onScreencastFrame);
     browser.off('tab-crashed', onTabCrashed);
+    browser.off('browser-hang', onBrowserHang);
+    browser.off('browser-recovered', onBrowserRecovered);
     browser.off('visit', onVisit);
     browser.off('devtools', onDevtools);
     browser.off('devtools-cleared', onDevtoolsCleared);

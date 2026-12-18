@@ -3,7 +3,23 @@ import path from 'node:path';
 import { InputError } from './snapshot.js';
 import { inspectJsHandle, descriptorToSummary } from './devtools.js';
 
-const MAX_LOG_ENTRIES = 200;
+const MAX_LOG_ENTRIES = 500;
+
+function withEvalDeadline(promise, timeoutMs, message) {
+  const ms = Math.min(Math.max(Number(timeoutMs) || 20000, 100), 60000);
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new InputError(message, 504);
+        err.code = 'EVAL_TIMEOUT';
+        reject(err);
+      }, ms);
+      timer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 function sanitizeLogUrl(raw) {
   try {
@@ -146,8 +162,8 @@ export async function runAgentSnapshot(browser, tabId, options = {}) {
   const maxItems = Math.min(Math.max(Number(limit) || 150, 1), 500);
   const maxText = Math.min(Math.max(Number(maxChars) || 8000, 200), 50000);
   return browser.runOnTab(tab, () => browser.withAgentActivity(tab, options, 'snapshot', async () => {
-    await browser.refresh(tab);
-    const data = await tab.page.evaluate(({ maxItems, maxText }) => {
+    await withEvalDeadline(browser.refresh(tab), 4000, '刷新标签页状态超时。').catch(() => {});
+    const data = await withEvalDeadline(tab.page.evaluate(({ maxItems, maxText }) => {
       const refs = new Map();
       Object.defineProperty(window, '__dittoAgentRefs', { value: refs, configurable: true, writable: true });
       const selector = 'a[href], button, input:not([type="hidden"]), textarea, select, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="combobox"], [contenteditable="true"]';
@@ -232,7 +248,7 @@ export async function runAgentSnapshot(browser, tabId, options = {}) {
         text: rawText.length > maxText ? `${rawText.slice(0, maxText)}\n...[truncated]` : rawText,
         elements,
       };
-    }, { maxItems, maxText });
+    }, { maxItems, maxText }), 12000, '读取页面快照超时：目标页面主线程无响应。');
     return {
       ok: true,
       tabId: tab.id,
@@ -366,30 +382,36 @@ export async function runAgentAct(browser, tabId, options = {}) {
 }
 
 export async function runAgentEvaluate(browser, tabId, expression, options = {}) {
-  const { sessionId = null } = options;
+  const { sessionId = null, timeout = 20000 } = options;
   if (typeof expression !== 'string' || !expression.trim() || expression.length > 50000) {
     throw new InputError('请输入有效的 JavaScript 表达式。');
   }
+  const evalTimeout = Math.min(Math.max(Number(timeout) || 20000, 100), 60000);
   await browser.waitReady();
   const tab = browser.resolveTab(tabId, sessionId);
   browser.checkAgentTabAccess(tab);
   return browser.runOnTab(tab, () => browser.withAgentActivity(tab, options, 'eval', async () => {
     try {
-      const result = await tab.page.evaluate(async code => {
-        const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-        try {
-          return await (0, eval)(code);
-        } catch (err) {
-          if (err instanceof SyntaxError) {
-            const fn = new AsyncFunction(code);
-            return await fn();
+      const result = await withEvalDeadline(
+        tab.page.evaluate(async code => {
+          const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+          try {
+            return await (0, eval)(code);
+          } catch (err) {
+            if (err instanceof SyntaxError) {
+              const fn = new AsyncFunction(code);
+              return await fn();
+            }
+            throw err;
           }
-          throw err;
-        }
-      }, expression);
-      await browser.refresh(tab);
+        }, expression),
+        evalTimeout,
+        `脚本执行超时（>${Math.round(evalTimeout / 1000)}s）：目标页面主线程无响应或异步 Promise 未结束。`,
+      );
+      await withEvalDeadline(browser.refresh(tab), 3000, '刷新超时').catch(() => {});
       return { ok: true, tabId: tab.id, shortId: tab.id.slice(0, 8), title: tab.title, url: tab.page.url(), result: result ?? null };
     } catch (error) {
+      if (error instanceof InputError) throw error;
       throw new InputError(`脚本执行失败：${error.message?.split('\n')[0] || '未知错误'}`, 400);
     }
   }));
@@ -400,7 +422,11 @@ export async function runAgentScreenshot(browser, tabId, options = {}) {
   await browser.waitReady();
   const tab = browser.resolveTab(tabId, sessionId);
   return browser.runOnTab(tab, () => browser.withAgentActivity(tab, options, 'screenshot',
-    () => tab.page.screenshot({ type: 'png', fullPage: Boolean(fullPage) })));
+    () => withEvalDeadline(
+      tab.page.screenshot({ type: 'png', fullPage: Boolean(fullPage), timeout: 15000 }),
+      16000,
+      '页面截图超时：目标页面无响应。',
+    )));
 }
 
 export async function runAgentConsole(browser, tabId, options = {}) {

@@ -925,3 +925,46 @@ test('ScreencastManager switches quality presets (smooth/high/lossless PNG) and 
   assert.deepEqual(starts.at(-1), { format: 'jpeg', quality: 60, maxWidth: 1400, maxHeight: 850, everyNthFrame: 1 });
   await manager.disable('sc-qual-tab', 'v2');
 });
+
+test('hung agentEvaluate releases busy flag on deadline and consecutive newManagedPage hangs trigger self-healing recovery', async () => {
+  const browser = new BrowserService({ viewport: { width: 1280, height: 800 } });
+  browser.ready = true;
+  const hungTab = {
+    id: 'hung-eval-tab-1234',
+    hidden: false,
+    crashed: false,
+    ownerSession: 'codex-hang-session',
+    page: {
+      isClosed: () => false,
+      url: () => 'https://hung.test/',
+      evaluate: () => new Promise(() => {}),
+    },
+  };
+  browser.tabs.set(hungTab.id, hungTab);
+  browser.bindSessionTab('codex-hang-session', hungTab.id);
+
+  await assert.rejects(
+    browser.agentEvaluate(hungTab.id, 'new Promise(() => {})', {
+      sessionId: 'codex-hang-session',
+      agent: 'codex',
+      timeout: 500,
+    }),
+    err => err.status === 504 && /脚本执行超时/.test(err.message),
+  );
+  assert.equal(hungTab.agentBusy, false);
+  const sessSummary = browser.summary().agentSessions.find(s => s.sessionId === 'codex-hang-session');
+  assert.equal(sessSummary.busy, false);
+
+  // Two consecutive newManagedPage timeouts trigger recoverWedgedBrowser automatically.
+  let recoveries = 0;
+  browser.context = { newPage: () => new Promise(() => {}) };
+  browser.recoverWedgedBrowser = async reason => {
+    recoveries++;
+    assert.equal(reason, 'newPage');
+    return true;
+  };
+  await assert.rejects(browser.newManagedPage(150), err => err.status === 504);
+  assert.equal(recoveries, 0);
+  await assert.rejects(browser.newManagedPage(150), err => err.status === 504);
+  assert.equal(recoveries, 1);
+});

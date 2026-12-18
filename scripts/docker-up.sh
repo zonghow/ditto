@@ -67,10 +67,10 @@ set -- \
   --security-opt no-new-privileges:true \
   --security-opt "seccomp=${ROOT_DIR}/deploy/seccomp.json" \
   --read-only \
-  --tmpfs /tmp:rw,nosuid,nodev,size=512m \
-  --tmpfs /run:rw,nosuid,nodev,size=16m \
-  --shm-size "${DITTO_SHM_SIZE:-1g}" \
-  --pids-limit 1024 \
+  --tmpfs "/tmp:rw,nosuid,nodev,size=${DITTO_TMP_SIZE:-4g}" \
+  --tmpfs /run:rw,nosuid,nodev,size=64m \
+  --shm-size "${DITTO_SHM_SIZE:-4g}" \
+  --pids-limit "${DITTO_PIDS_LIMIT:-65536}" \
   -v "${ROOT_DIR}:/app:ro" \
   -v "${DATA_DIR}:/data:rw" \
   -v "${LOG_DIR}:/logs:rw" \

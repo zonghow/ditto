@@ -316,11 +316,15 @@ def request(method, route, payload=None, timeout=30):
         print(json.dumps(body, ensure_ascii=False, indent=2))
         sys.exit(1)
     except (urllib.error.URLError, OSError) as err:
-        reason = getattr(err, "reason", None) or str(err)
-        print(json.dumps({
-            "ok": False,
-            "error": f"无法连接 Ditto 服务 ({BASE}): {reason}。请确认容器或服务已启动。",
-        }, ensure_ascii=False, indent=2))
+        raw_reason = getattr(err, "reason", None)
+        reason = raw_reason or str(err)
+        is_timeout = isinstance(err, TimeoutError) or isinstance(raw_reason, TimeoutError) or "timed out" in str(reason).lower()
+        msg = (
+            f"Ditto 服务响应超时 ({BASE}): {reason}。目标页面或 Chromium 可能繁忙/假死，服务端正在尝试自动恢复，请稍后重试。"
+            if is_timeout
+            else f"无法连接 Ditto 服务 ({BASE}): {reason}。请确认容器或服务已启动。"
+        )
+        print(json.dumps({"ok": False, "error": msg}, ensure_ascii=False, indent=2))
         sys.exit(1)
 
 def main():
@@ -472,8 +476,12 @@ def main():
         out = request("POST", "/api/agent/act", payload, timeout=max(30, payload["timeout"] // 1000 + 10))
     elif cmd == "eval":
         if not rest:
-            sys.exit("Usage: ditto eval <javascript> [--tab <id>]")
-        out = request("POST", "/api/agent/eval", {"tabId": tab_id, "expression": " ".join(rest)})
+            sys.exit("Usage: ditto eval <javascript> [--tab <id>] [--timeout <ms>]")
+        eval_payload = {"tabId": tab_id, "expression": " ".join(rest)}
+        if "timeout" in opts:
+            eval_payload["timeout"] = int(opts["timeout"])
+        http_timeout = max(35, int(opts["timeout"]) // 1000 + 10) if "timeout" in opts else 35
+        out = request("POST", "/api/agent/eval", eval_payload, timeout=http_timeout)
     elif cmd == "sync":
         payload = {"tabId": tab_id}
         if rest:

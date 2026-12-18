@@ -171,7 +171,7 @@ export function placeTabAfter(browser, tab, afterTabId) {
 export async function openTab(browser, url = 'about:blank', { afterTabId = null } = {}) {
   if (!browser.ready || browser.importing) throw new InputError('浏览器尚未就绪或正在应用登录态。', 409);
   if (url !== 'about:blank') httpOrigin(url);
-  const page = await browser.context.newPage();
+  const page = browser.newManagedPage ? await browser.newManagedPage(12000) : await browser.context.newPage();
   browser.track(page);
   const tab = [...browser.tabs.values()].find(item => item.page === page);
   if (afterTabId) browser.placeTabAfter(tab, afterTabId);
@@ -199,7 +199,7 @@ export async function openTab(browser, url = 'about:blank', { afterTabId = null 
 export async function recoverCrashedTab(browser, tab, targetUrl, { bringToFront = true } = {}) {
   const safeTarget = targetUrl && targetUrl !== 'about:blank' ? targetUrl : 'about:blank';
   if (safeTarget !== 'about:blank') httpOrigin(safeTarget);
-  const page = await browser.context.newPage();
+  const page = browser.newManagedPage ? await browser.newManagedPage(12000) : await browser.context.newPage();
   browser.track(page);
   const fresh = [...browser.tabs.values()].find(item => item.page === page);
   if (fresh) {

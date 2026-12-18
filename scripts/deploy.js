@@ -76,15 +76,19 @@ for port in [3217, 9222]:
 `)}`);
 const user = (await ssh(remote, 'id -u', { capture: true })).trim();
 const group = (await ssh(remote, 'id -g', { capture: true })).trim();
+const shmSize = process.env.DITTO_SHM_SIZE || '4g';
+const pidsLimit = process.env.DITTO_PIDS_LIMIT || '65536';
+const tmpSize = process.env.DITTO_TMP_SIZE || '4g';
 const args = [
   'docker', 'run', '-d', '--name', container, '--label', 'io.ditto.project=ditto-browser-bridge',
   '--restart', 'unless-stopped', '--init', '--network', 'host', '--user', `${user}:${group}`,
   '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
   '--security-opt', `seccomp=${directory}/deploy/seccomp.json`,
-  '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,size=512m', '--tmpfs', '/run:rw,nosuid,nodev,size=16m',
-  '--shm-size', '1g', '--pids-limit', '1024',
-  '-v', `${directory}:/app:ro`, '-v', `${dataDir}:/data:rw`, '-w', '/app',
-  '-e', 'HOME=/data', '-e', 'DITTO_DATA_DIR=/data', '-e', 'DITTO_PORT=3217', '-e', 'DITTO_CDP_PORT=9222',
+  '--read-only', '--tmpfs', `/tmp:rw,nosuid,nodev,size=${tmpSize}`, '--tmpfs', '/run:rw,nosuid,nodev,size=64m',
+  '--shm-size', shmSize, '--pids-limit', String(pidsLimit),
+  '-v', `${directory}:/app:ro`, '-v', `${dataDir}:/data:rw`, '-v', `${directory}/logs:/logs:rw`, '-w', '/app',
+  '-e', 'HOME=/data', '-e', 'DITTO_DATA_DIR=/data', '-e', 'DITTO_LOG_FILE=/logs/ditto.log',
+  '-e', 'DITTO_PORT=3217', '-e', 'DITTO_CDP_PORT=9222',
   image, 'node', 'src/main.js',
 ];
 await ssh(remote, args.map(quote).join(' '));

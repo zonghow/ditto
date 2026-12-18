@@ -89,7 +89,23 @@ export async function ensureThirdPartyStoragePrefs(profileDir) {
   await writeFile(prefsPath, JSON.stringify(prefs), { mode: 0o600 });
 }
 
-const MAX_AGENT_SESSIONS = 50;
+const MAX_AGENT_SESSIONS = 200;
+
+export function withBrowserDeadline(promise, timeoutMs = 15000, message = '浏览器操作超时，请稍后重试。') {
+  const ms = Math.min(Math.max(Number(timeoutMs) || 15000, 100), 120000);
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new InputError(message, 504);
+        err.code = 'BROWSER_TIMEOUT';
+        reject(err);
+      }, ms);
+      timer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 const SESSION_PALETTE = [
   '#5e8bff', // Cobalt
@@ -162,6 +178,10 @@ export class BrowserService extends EventEmitter {
   storageFingerprints = new Map();
   importing = false;
   creatingHiddenPage = 0;
+  restarting = false;
+  consecutiveBrowserHangs = 0;
+  recoveringBrowser = null;
+  lastRecoveryAt = 0;
   activeImport = null;
   lastImport = null;
   assetRefills = new Map();
@@ -271,6 +291,7 @@ export class BrowserService extends EventEmitter {
       setImmediate(() => this.track(page));
     });
     this.context.on('close', () => {
+      if (this.restarting) return;
       this.ready = false;
       this.lnaCdp = null;
       clearInterval(this.timer);
@@ -836,13 +857,104 @@ export class BrowserService extends EventEmitter {
     return next;
   }
 
+  async newManagedPage(timeoutMs = 12000) {
+    if (!this.ready || !this.context) throw new InputError('浏览器尚未就绪。', 409);
+    try {
+      const page = await withBrowserDeadline(
+        this.context.newPage(),
+        timeoutMs,
+        '浏览器新建标签页超时（Chromium 主线程无响应），正在自动恢复，请稍后重试。',
+      );
+      this.consecutiveBrowserHangs = 0;
+      return page;
+    } catch (error) {
+      if (error?.code === 'BROWSER_TIMEOUT') {
+        this.noteBrowserHang('newPage');
+      }
+      throw error;
+    }
+  }
+
+  noteBrowserHang(source = 'unknown') {
+    this.consecutiveBrowserHangs = (this.consecutiveBrowserHangs || 0) + 1;
+    if (!this.config.attachCDP && this.consecutiveBrowserHangs >= 2 && !this.recoveringBrowser && !this.stopping) {
+      this.recoverWedgedBrowser(source).catch(() => {});
+    }
+  }
+
+  async forceKillOwnedChromium(profileDir) {
+    if (process.platform === 'win32') return;
+    try {
+      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,args='], { timeout: 3000 });
+      const marker = `--user-data-dir=${profileDir}`;
+      for (const rawLine of stdout.split('\n')) {
+        const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(rawLine);
+        if (!match) continue;
+        const pid = Number(match[1]);
+        const ppid = Number(match[2]);
+        const cmd = match[3];
+        if (pid === process.pid || pid <= 1) continue;
+        if (cmd.includes(marker) || (ppid === process.pid && /chrom(ium|e)/i.test(cmd))) {
+          try { process.kill(pid, 'SIGKILL'); } catch {}
+        }
+      }
+    } catch { /* ps unavailable or already exited */ }
+  }
+
+  recoverWedgedBrowser(reason = 'unresponsive') {
+    if (this.recoveringBrowser || this.stopping || this.config.attachCDP) return this.recoveringBrowser;
+    if (Date.now() - this.lastRecoveryAt < 15000) return Promise.resolve(false);
+    this.lastRecoveryAt = Date.now();
+    const task = (async () => {
+      this.emit('browser-hang', { reason, hangs: this.consecutiveBrowserHangs });
+      await this.flushSessionTabs().catch(() => {});
+      this.restarting = true;
+      this.ready = false;
+      clearInterval(this.timer);
+      this.control.release();
+      for (const tab of this.tabs.values()) {
+        clearTimeout(tab.agentCooldownTimer);
+        tab.agentBusy = false;
+      }
+      await this.screencast.stopAll().catch(() => {});
+      await withBrowserDeadline(this.lnaCdp?.detach?.(), 1000).catch(() => {});
+      this.lnaCdp = null;
+      this.tabOrder?.close();
+      this.tabOrder = null;
+      this.emit('change', this.summary());
+
+      await withBrowserDeadline(this.context?.close?.(), 1500).catch(() => {});
+      if (this.config.dataDir) {
+        const profile = path.join(this.config.dataDir, 'profile');
+        await this.forceKillOwnedChromium(profile);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        for (const lockName of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+          await rm(path.join(profile, lockName), { force: true }).catch(() => {});
+        }
+      }
+      this.consecutiveBrowserHangs = 0;
+      await this.start();
+      this.emit('browser-recovered', { reason });
+      return true;
+    })().catch(err => {
+      this.restarting = false;
+      if (!this.stopping) this.emit('unexpectedClose');
+      throw err;
+    }).finally(() => {
+      this.restarting = false;
+      this.recoveringBrowser = null;
+    });
+    this.recoveringBrowser = task;
+    return task;
+  }
+
   async agentOpen(url = 'about:blank', options = {}) {
     const { sessionId = null } = options;
     await this.waitReady();
     if (url !== 'about:blank') httpOrigin(url);
     const visibleBefore = [...this.tabs.values()].filter(item => !item.hidden && !item.page.isClosed());
     const onlyBlankBefore = visibleBefore.every(item => item.url === 'about:blank');
-    const page = await this.context.newPage();
+    const page = await this.newManagedPage(12000);
     this.track(page);
     const tab = [...this.tabs.values()].find(item => item.page === page);
     const sid = this.normalizeSession(sessionId);
@@ -850,12 +962,12 @@ export class BrowserService extends EventEmitter {
     this.bindSessionTab(sid, tab.id);
     await this.withAgentActivity(tab, options, 'open', async () => {
       if (url !== 'about:blank') {
-        await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {});
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
       }
-      await this.refresh(tab);
-      await this.ensureRecorder(tab);
+      await withBrowserDeadline(this.refresh(tab), 4000).catch(() => {});
+      await withBrowserDeadline(this.ensureRecorder(tab), 4000).catch(() => {});
       if (onlyBlankBefore) {
-        await page.bringToFront().catch(() => {});
+        await withBrowserDeadline(page.bringToFront(), 3000).catch(() => {});
       }
       await this.tabOrder?.refresh().catch(() => {});
     });
