@@ -56,7 +56,12 @@ export async function ensureRecorder(browser, tab) {
     const current = await tab.page.evaluate(({ key, instanceId }) => window[key]?.instanceId === instanceId ? window[key].documentId : null,
       { key: RECORDER_KEY, instanceId: browser.recordingInstance });
     if (current) {
-      browser.syncTabWatched(tab);
+      if (tab.documentId !== current) {
+        browser.startDocument(tab, tab.page, current);
+        browser.checkpoint(tab, true);
+      } else {
+        browser.syncTabWatched(tab);
+      }
       return;
     }
     const url = tab.page.url();
@@ -115,8 +120,11 @@ export async function reconcileRecorder(browser, tab, page) {
 
 export function receiveRecording(browser, { page, frame }, message) {
   if (!page || browser.importing || browser.hiddenPages.has(page) || page.isClosed() || !message || typeof message.documentId !== 'string' || message.documentId.length > 100) return;
-  browser.track(page);
-  const tab = [...browser.tabs.values()].find(item => item.page === page);
+  let tab = [...browser.tabs.values()].find(item => item.page === page);
+  if (!tab) {
+    browser.track(page);
+    tab = [...browser.tabs.values()].find(item => item.page === page);
+  }
   if (!tab || tab.hidden) return;
   if (message.type === 'start') {
     browser.frameDocuments.set(frame, message.documentId);

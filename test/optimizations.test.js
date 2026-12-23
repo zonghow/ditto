@@ -642,10 +642,12 @@ test('enhanced CLI supports Shadow DOM/iframe snapshots, scroll, upload, console
   assert.equal(browser.screencast.hasViewers(opened.tabId), false);
 });
 
-test('importSnapshotToBrowser never locks browser.importing, skips unchanged localStorage, and bounds hung tab sessionStorage evals', async () => {
+test('importSnapshotToBrowser never locks browser.importing, never poisons concurrent live tabs into hiddenPages, and bounds hung tab sessionStorage evals', async () => {
   let newPageCalls = 0;
   let importingLocked = false;
   const mockSeedPage = {
+    isClosed: () => false,
+    url: () => 'about:blank',
     route: async () => {},
     unroute: async () => {},
     goto: async () => {},
@@ -659,25 +661,43 @@ test('importSnapshotToBrowser never locks browser.importing, skips unchanged loc
   const browser = new BrowserService({ viewport: { width: 1280, height: 800 } });
   browser.ready = true;
   browser.on('change', s => { if (s.importing) importingLocked = true; });
+
+  const liveMainFrame = { id: 'main' };
+  const livePage = {
+    isClosed: () => false,
+    url: () => 'https://hung.test/',
+    mainFrame: () => liveMainFrame,
+    evaluate: () => new Promise(() => {}), // Simulates an unresponsive heavy tab main thread
+  };
+  browser.tabs.set('existing', {
+    id: 'existing',
+    createdAt: '2026-12-23T00:00:00.000Z',
+    hidden: false,
+    crashed: false,
+    page: livePage,
+    cdp: mockCdp,
+  });
+
+  let releaseSeedPage;
   browser.context = {
     newPage: async () => {
-      assert.equal(browser.creatingHiddenPage > 0, true);
       newPageCalls++;
+      // Simulate context.on('page') scheduling setImmediate(track) before newPage resolves,
+      // AND a concurrent live tab emitting rrweb events while seedPage is being created.
+      if (newPageCalls === 1) {
+        const pending = new Promise(resolve => { releaseSeedPage = resolve; });
+        setTimeout(() => {
+          browser.receiveRecording({ page: livePage, frame: liveMainFrame }, { type: 'start', documentId: 'doc-live-1' });
+          setImmediate(() => browser.track(mockSeedPage));
+          releaseSeedPage(mockSeedPage);
+        }, 10);
+        return pending;
+      }
+      setImmediate(() => browser.track(mockSeedPage));
       return mockSeedPage;
     },
     newCDPSession: async () => mockCdp,
   };
-  browser.tabs.set('existing', {
-    id: 'existing',
-    hidden: false,
-    crashed: false,
-    page: {
-      isClosed: () => false,
-      url: () => 'https://hung.test/',
-      evaluate: () => new Promise(() => {}), // Simulates an unresponsive heavy tab main thread
-    },
-    cdp: mockCdp,
-  });
 
   const snap = {
     mode: 'full',
@@ -685,11 +705,43 @@ test('importSnapshotToBrowser never locks browser.importing, skips unchanged loc
     origins: [{ origin: 'https://app.test', localStorage: [{ name: 'k', value: 'v1' }], sessionStorage: [] }],
   };
   const first = await importSnapshotToBrowser(browser, snap);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(first.writtenStorage, 1);
   assert.equal(first.skippedUnchangedStorage, 0);
   assert.equal(newPageCalls, 1);
   assert.equal(importingLocked, false);
   assert.equal(browser.importing, false);
+  assert.equal(browser.hiddenPages.has(livePage), false, 'Live tab must never be poisoned into hiddenPages');
+  assert.equal(browser.tabs.get('existing').documentId, 'doc-live-1');
+  assert.equal([...browser.tabs.values()].some(t => t.page === mockSeedPage), false, 'Seed page must not be tracked as a visible tab');
+
+  // ensureRecorder adopts an existing live documentId if tab.documentId was cleared (e.g., failed/same-document reload).
+  let checkpointForced = false;
+  const origCheckpoint = browser.checkpoint.bind(browser);
+  browser.checkpoint = (tab, force) => {
+    if (tab.id === 'recover-doc' && force) checkpointForced = true;
+    return origCheckpoint(tab, force);
+  };
+  browser.recordingInstance = 'inst-recover-1';
+  const recoverTab = {
+    id: 'recover-doc',
+    createdAt: '2026-12-23T00:00:01.000Z',
+    hidden: false,
+    crashed: false,
+    documentId: null,
+    recordingStatus: 'starting',
+    page: {
+      isClosed: () => false,
+      url: () => 'https://recover.test/',
+      evaluate: async (_fn, arg) => (arg?.instanceId === 'inst-recover-1' ? 'doc-existing-99' : false),
+    },
+  };
+  browser.tabs.set('recover-doc', recoverTab);
+  await browser.ensureRecorder(recoverTab);
+  assert.equal(recoverTab.documentId, 'doc-existing-99');
+  assert.equal(checkpointForced, true);
+  browser.tabs.delete('recover-doc');
+  browser.checkpoint = origCheckpoint;
 
   // Second full import with identical localStorage + updated cookie must NOT open seedPage or lock browser.importing.
   newPageCalls = 0;

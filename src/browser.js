@@ -172,12 +172,12 @@ export class BrowserService extends EventEmitter {
   agentTypeCounters = new Map();
   paletteCounter = 0;
   hiddenPages = new WeakSet();
+  frameDocuments = new WeakMap();
   viewers = new Map();
   downloads = new Map();
   cookieFingerprints = new Map();
   storageFingerprints = new Map();
   importing = false;
-  creatingHiddenPage = 0;
   restarting = false;
   consecutiveBrowserHangs = 0;
   recoveringBrowser = null;
@@ -462,12 +462,7 @@ export class BrowserService extends EventEmitter {
   }
 
   track(page) {
-    if (page.isClosed()) return;
-    if (this.creatingHiddenPage > 0) {
-      this.hiddenPages.add(page);
-      return;
-    }
-    if (this.hiddenPages.has(page) || [...this.tabs.values()].some(tab => tab.page === page)) return;
+    if (page.isClosed() || this.hiddenPages.has(page) || [...this.tabs.values()].some(tab => tab.page === page)) return;
     let orderRank = null;
     for (const item of this.tabs.values()) {
       if (Number.isFinite(item.orderRank)) orderRank = Math.max(orderRank ?? 0, item.orderRank + 1000);

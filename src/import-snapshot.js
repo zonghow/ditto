@@ -151,16 +151,24 @@ async function applySnapshotToBrowser(browser, snapshot) {
     }
 
     if (needsSeedPage || (cookiesToWrite.length > 0 && !cdp)) {
-      browser.creatingHiddenPage = (browser.creatingHiddenPage || 0) + 1;
+      let timedOut = false;
+      const newPagePromise = browser.context.newPage();
+      // Tag ONLY this exact seedPage on its immediate microtask (before context.on('page')'s
+      // setImmediate(track) runs) so concurrent live tabs can never be misclassified as hidden.
+      newPagePromise.then(page => {
+        browser.hiddenPages.add(page);
+        const staleTab = [...browser.tabs.values()].find(tab => tab.page === page);
+        if (staleTab) { staleTab.hidden = true; browser.tabs.delete(staleTab.id); }
+        if (timedOut) page.close().catch(() => {});
+      }).catch(() => {});
       try {
-        seedPage = await withTimeout(browser.context.newPage(), 4000);
+        seedPage = await withTimeout(newPagePromise, 4000);
         browser.consecutiveBrowserHangs = 0;
         browser.hiddenPages.add(seedPage);
       } catch (err) {
+        timedOut = true;
         if (err?.message === 'storage-import-timeout') browser.noteBrowserHang?.('seed-newPage');
         throw new InputError('后台创建登录态导入页超时。', 504);
-      } finally {
-        browser.creatingHiddenPage = Math.max(0, (browser.creatingHiddenPage || 1) - 1);
       }
       const seedTab = [...browser.tabs.values()].find(tab => tab.page === seedPage);
       if (seedTab) { seedTab.hidden = true; browser.tabs.delete(seedTab.id); }
@@ -268,9 +276,6 @@ async function applySnapshotToBrowser(browser, snapshot) {
     };
   } finally {
     if (ownsCdp) await withTimeout(cdp?.detach(), 1500).catch(() => {});
-    if (seedPage) {
-      await withTimeout(seedPage.close(), 1500).catch(() => {});
-      browser.hiddenPages.delete(seedPage);
-    }
+    if (seedPage) await withTimeout(seedPage.close(), 1500).catch(() => {});
   }
 }
