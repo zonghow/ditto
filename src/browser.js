@@ -102,7 +102,6 @@ export function withBrowserDeadline(promise, timeoutMs = 15000, message = 'æµè§
         err.code = 'BROWSER_TIMEOUT';
         reject(err);
       }, ms);
-      timer.unref?.();
     }),
   ]).finally(() => clearTimeout(timer));
 }

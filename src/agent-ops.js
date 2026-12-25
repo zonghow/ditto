@@ -16,7 +16,6 @@ function withEvalDeadline(promise, timeoutMs, message) {
         err.code = 'EVAL_TIMEOUT';
         reject(err);
       }, ms);
-      timer.unref?.();
     }),
   ]).finally(() => clearTimeout(timer));
 }

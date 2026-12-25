@@ -13,7 +13,6 @@ function withTimeout(promise, ms) {
     promise,
     new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error('storage-import-timeout')), ms);
-      timer.unref?.();
     }),
   ]).finally(() => clearTimeout(timer));
 }
